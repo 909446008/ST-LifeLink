@@ -22,8 +22,8 @@ function buildCharacterPersonaBrief(contact) {
         if (ch && normalizeName(ch.name || ctx.name2 || '') === norm) {
             const desc = String(ch.description || ch.data?.description || '').trim();
             const pers = String(ch.personality || ch.data?.personality || '').trim();
-            if (desc) parts.push(`角色卡设定：${desc.slice(0, 900)}`);
-            if (pers) parts.push(`性格特征：${pers.slice(0, 320)}`);
+            if (desc) parts.push(`角色卡设定：${desc.slice(0, 12000)}`);
+            if (pers) parts.push(`性格特征：${pers.slice(0, 4000)}`);
         }
     }
     const mem = st.memoryBook?.[norm];
@@ -31,7 +31,7 @@ function buildCharacterPersonaBrief(contact) {
         const mLines = [mem.identity && `身份：${mem.identity}`, mem.appearance && `外貌：${mem.appearance}`, mem.personality && `性格：${mem.personality}`, mem.relationship && `关系：${mem.relationship}`].filter(Boolean);
         if (mLines.length > 0) parts.push(`记忆档案：\n${mLines.join('；')}`);
     }
-    if (contact.note) parts.push(`通讯录备注：${contact.note.slice(0, 300)}`);
+    if (contact.note) parts.push(`通讯录备注：${contact.note.slice(0, 4000)}`);
     const voices = extractVoiceSamplesForCharacter(contact.name, 6);
     if (voices.length > 0) {
         parts.push(`正文原声语感示例（严格延续口癖与标点）：\n${voices.map((v) => `「${v}」`).join('\n')}`);
@@ -42,7 +42,7 @@ function buildCharacterPersonaBrief(contact) {
 function getRecentStorySnippet() {
     const ctx = getSTContext();
     const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
-    return chat.slice(-4).map((m) => `${m.name || '旁白'}：${String(m.mes || '').replace(/\s+/g, ' ').slice(0, 260)}`).join('\n');
+    return chat.slice(-6).map((m) => `${m.name || '旁白'}：${String(m.mes || '').replace(/\s+/g, ' ').slice(0, 2000)}`).join('\n').slice(0, 12000);
 }
 
 export async function generateWeChatReply(contact, userAction) {
@@ -74,7 +74,7 @@ export async function generateWeChatReply(contact, userAction) {
     } else if (userAction.kind === 'image') {
         actionDesc = `用户发来真实照片/截图（${userAction.fileName || '图片.jpg'}）${userAction.text ? `，附言：「${userAction.text}」` : ''}，请直接观察附图回应。`;
     } else if (userAction.kind === 'file') {
-        const body = userAction.fileText ? `\n--- 文件内容（${userAction.fileName}）---\n${userAction.fileText.slice(0, 8000)}\n--- 结束 ---` : '（二进制文件，仅见文件名与体积）';
+        const body = userAction.fileText ? `\n--- 文件内容（${userAction.fileName}）---\n${userAction.fileText.slice(0, 35000)}\n--- 结束 ---` : '（二进制文件，仅见文件名与体积）';
         actionDesc = `用户发来文件「${userAction.fileName || '附件'}」（${userAction.fileSize || ''}）${userAction.text ? `，附言：「${userAction.text}」` : ''}。${body}`;
     } else if (userAction.kind === 'transfer') {
         actionDesc = `用户发来微信转账 ${st.wallet.currency}${userAction.amount}，备注「${userAction.text || '转账'}」，请决定 accept 或 reject 并回复。`;
@@ -107,13 +107,13 @@ export async function generateWeChatReply(contact, userAction) {
 
     let raw;
     try {
-        raw = await runLifeLinkAi({ task: 'wechatChat', messages, temperature: 0.85, maxTokens: 600, timeoutMs: 40000 });
+        raw = await runLifeLinkAi({ task: 'wechatChat', messages, temperature: 0.85, timeoutMs: 60000 });
     } catch (err) {
         if (userAction.imageDataUrl && /400|422|vision|image|multimodal/i.test(String(err?.message || ''))) {
             raw = await runLifeLinkAi({
                 task: 'wechatChat',
                 messages: [...baseMessages, { role: 'user', content: '（当前模型不支持视觉，请自然回应图片加载有点模糊）' }],
-                temperature: 0.8, maxTokens: 450,
+                temperature: 0.8,
             });
         } else throw err;
     }
@@ -138,9 +138,9 @@ export async function generateMomentPost(contact) {
         char: contact.name,
         persona: buildCharacterPersonaBrief(contact),
         time: `${st.worldTime.date} ${st.worldTime.time}`,
-        story: getRecentStorySnippet().slice(0, 600) || '（日常）',
+        story: getRecentStorySnippet().slice(0, 6000) || '（日常）',
     });
-    const raw = await runLifeLinkAi({ task: 'moments', messages, temperature: 0.85, maxTokens: 280 });
+    const raw = await runLifeLinkAi({ task: 'moments', messages, temperature: 0.85 });
     const parsed = parseJsonLoose(raw);
     return {
         text: String(parsed?.text || raw || '今天天气不错。').trim().slice(0, 160),
@@ -156,6 +156,6 @@ export async function generateMomentComment(contact, momentText, userComment) {
         post: momentText,
         comment: userComment,
     });
-    const raw = await runLifeLinkAi({ task: 'moments', messages, temperature: 0.8, maxTokens: 120 });
+    const raw = await runLifeLinkAi({ task: 'moments', messages, temperature: 0.8 });
     return String(raw || '').trim().replace(/^["「]|["」]$/g, '').slice(0, 90) || '哈哈';
 }

@@ -63,7 +63,6 @@ export async function planDaysWithAI({ dates = [], focus = '', includeTodos = tr
     const raw = await runLifeLinkAi({
         task: 'calendarPlan',
         messages,
-        maxTokens: Math.min(3200, 1600 + cleanDates.length * 240),
         temperature: 0.88,
     });
     const parsed = parseJsonLoose(raw);

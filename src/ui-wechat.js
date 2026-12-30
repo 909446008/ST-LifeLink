@@ -2,7 +2,7 @@
  * ST-LifeLink · 微信 APP v2.1（手机真两级页面 + 平板/电脑双栏 + 朋友圈封面配图 + 内置轻表单）
  */
 
-import { escapeHtml, normalizeName, formatMoney, getSTContext, uid, isMobileViewport, detectRealDeviceType } from './utils.js';
+import { escapeHtml, normalizeName, formatMoney, getSTContext, getActiveChatId, uid, isMobileViewport, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, saveChatState, appendChatMessage, adjustWallet, recordPendingStoryEvent, upsertContact, registerSessionResetHook } from './storage.js';
 import { getBridgeCharacterAvatars, speakViaTts, enqueueViaTts, stopTtsPlayback } from './bridge-client.js';
@@ -17,11 +17,16 @@ import { svgIcon } from './ui-icons.js';
 import { placeShopOrder } from './commerce-engine.js';
 import { setCommerceSubView } from './ui-commerce.js';
 import { openAppByName } from './app-registry.js';
+import { expireOverduePayRequests, formatPayRemaining, cancelPayRequest, runPayRequestDecision } from './share-to-wechat.js';
 import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
 
 let mobileChatOpen = false;
-registerSessionResetHook(() => { mobileChatOpen = false; });
+let payCountdownTimer = null;
+function clearPayCountdownTimer() {
+    if (payCountdownTimer) { clearInterval(payCountdownTimer); payCountdownTimer = null; }
+}
+registerSessionResetHook(() => { mobileChatOpen = false; clearPayCountdownTimer(); });
 
 function isPhoneLayout(root) {
     if (isMobileViewport()) return true;
@@ -34,7 +39,9 @@ function isPhoneLayout(root) {
 }
 
 export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, setSubView, rerender, notify }) {
+    clearPayCountdownTimer();
     const st = getChatState();
+    expireOverduePayRequests(st);
     const s = getSettings();
     const userName = getSTContext()?.name1 || '我';
     const friends = st.contacts.filter((c) => c.status === 'friend' || c.status === 'blocked');
@@ -77,7 +84,16 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
             row.type = 'button';
             row.title = c.name;
             row.className = `ll-wc-peer ${selected?.norm === c.norm && view === 'chats' && !phoneMode ? 'active' : ''}`;
-            const prev = !last ? (c.relation || '点击发消息') : (last.kind === 'sticker' ? '[表情包]' : (last.kind === 'voice' ? '[语音]' : (last.kind === 'image' ? '[图片]' : (last.kind === 'file' ? '[文件]' : (last.kind === 'transfer' ? '[转账]' : (last.kind === 'recalled' ? '撤回了一条消息' : last.text))))));
+            const prev = !last
+                ? (c.relation || '点击发消息')
+                : (last.kind === 'sticker' ? '[表情包]'
+                    : (last.kind === 'voice' ? '[语音]'
+                        : (last.kind === 'image' ? '[图片]'
+                            : (last.kind === 'file' ? '[文件]'
+                                : (last.kind === 'transfer' ? '[转账]'
+                                    : (last.kind === 'pay_request' ? `[好友代付] ${last.card?.title || ''}`
+                                        : (last.kind === 'share_card' ? `[分享] ${last.card?.title || ''}`
+                                            : (last.kind === 'recalled' ? '撤回了一条消息' : last.text))))))));
             row.innerHTML = `<span class="ll-av"></span><span class="ll-wc-pmeta"><span class="ll-wc-pname">${escapeHtml(c.name)}${c.status === 'blocked' ? ' <em class="ll-tag-red">已拉黑</em>' : ''}</span><span class="ll-wc-plast">${escapeHtml(prev.slice(0, 24))}</span></span>${unread > 0 ? `<span class="ll-badge">${unread}</span>` : ''}`;
             mountAvatarEl(row.querySelector('.ll-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
             row.onclick = () => {
@@ -169,13 +185,21 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
             box.innerHTML = `<div class="ll-tx-amt">${escapeHtml(formatMoney(m.amount, st.wallet.currency))}</div><div class="ll-tx-note">${escapeHtml(m.text || '微信转账')} · ${m.transferStatus === 'accepted' ? '已收款' : (m.transferStatus === 'rejected' ? '已退回' : '待确认')}</div>`;
         } else if (m.kind === 'pay_request' && m.card) {
             const c = m.card;
+            if (c.payStatus === 'pending' && Number(c.expiresAt) > 0 && Date.now() >= Number(c.expiresAt)) {
+                c.payStatus = 'expired'; c.endedAt = Date.now(); saveChatState();
+            }
             const pst = c.payStatus || 'pending';
+            const remText = pst === 'pending' ? formatPayRemaining(c.expiresAt) : '';
             const stMap = {
-                pending: { cls: 'is-pending', badge: '等待对方付款', foot: '代付请求已发出' },
+                pending: { cls: 'is-pending', badge: '等待对方付款', foot: remText ? `有效期内 · ${remText}` : '代付请求已发出' },
                 paid: { cls: 'is-paid', badge: '已代付', foot: `${escapeHtml(c.paidBy || contact.name)} 已为你付款` },
                 refused: { cls: 'is-refused', badge: '未代付', foot: '对方婉拒了本次代付' },
                 self_paid: { cls: 'is-paid', badge: '已自付', foot: '已由本人余额完成支付' },
+                cancelled: { cls: 'is-cancelled', badge: '已取消', foot: '你已主动取消本次代付' },
+                expired: { cls: 'is-expired', badge: '已过期', foot: '超出有效期已自动取消' },
+                failed: { cls: 'is-failed', badge: '暂未送达', foot: c.errorMsg ? `对方暂未回应` : '对方暂未回应' },
             }[pst] || { cls: 'is-pending', badge: '待付款', foot: '' };
+            const canSelfPay = ['refused', 'cancelled', 'expired', 'failed'].includes(pst);
             box.className = `ll-pay-card ${stMap.cls}`;
             box.innerHTML = `
                 <div class="ll-pay-top">
@@ -186,9 +210,13 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
                 <div class="ll-pay-price">${escapeHtml(formatMoney(c.price, st.wallet.currency))}</div>
                 ${c.note ? `<div class="ll-pay-note">“${escapeHtml(c.note)}”</div>` : ''}
                 <div class="ll-pay-foot">
-                    <span>${stMap.foot}</span>
-                    ${(pst === 'paid' || pst === 'self_paid') ? '<button type="button" class="ll-pay-act" data-pa="view">看物流 ›</button>' : ''}
-                    ${pst === 'refused' ? '<button type="button" class="ll-pay-act" data-pa="self">自己支付</button>' : ''}
+                    <span class="ll-pay-foot-txt" ${pst === 'pending' && Number(c.expiresAt) > 0 ? `data-pay-exp="${Number(c.expiresAt)}"` : ''}>${stMap.foot}</span>
+                    <div class="ll-pay-acts">
+                        ${pst === 'pending' ? '<button type="button" class="ll-pay-act is-ghost" data-pa="cancel">取消代付</button>' : ''}
+                        ${pst === 'failed' ? '<button type="button" class="ll-pay-act" data-pa="retry">重试</button><button type="button" class="ll-pay-act is-ghost" data-pa="cancel">取消</button>' : ''}
+                        ${(pst === 'paid' || pst === 'self_paid') ? '<button type="button" class="ll-pay-act" data-pa="view">看物流 ›</button>' : ''}
+                        ${canSelfPay ? '<button type="button" class="ll-pay-act" data-pa="self">自己支付</button>' : ''}
+                    </div>
                 </div>
             `;
             const viewBtn = box.querySelector('[data-pa="view"]');
@@ -197,11 +225,25 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
                 setCommerceSubView(appId, appId === 'xianyu' ? 'bought' : 'orders');
                 openAppByName(appId);
             };
+            const cancelBtn = box.querySelector('[data-pa="cancel"]');
+            if (cancelBtn) cancelBtn.onclick = () => {
+                cancelPayRequest(contact.norm, m.id, { chatId: getActiveChatId(), notify, rerender });
+            };
+            const retryBtn = box.querySelector('[data-pa="retry"]');
+            if (retryBtn) retryBtn.onclick = () => {
+                retryBtn.disabled = true; retryBtn.textContent = '…';
+                runPayRequestDecision({ chatId: getActiveChatId(), peerNorm: contact.norm, msgId: m.id, rerender, notify });
+            };
             const selfBtn = box.querySelector('[data-pa="self"]');
             if (selfBtn) selfBtn.onclick = () => {
+                if (['paid', 'self_paid'].includes(c.payStatus)) return;
+                if (!st.wallet.initialized && (Number(st.wallet.balance) || 0) < (Number(c.price) || 0)) {
+                    notify('零钱尚未推演，请先打开「钱包背包」点击 AI 推演或手动记账', 'error');
+                    return;
+                }
                 try {
                     const ord = placeShopOrder({ platform: c.source === 'xianyu' ? 'xianyu' : 'taobao', item: c.item || { title: c.title, shop: c.shop, price: c.price, desc: c.desc }, dealPrice: c.price });
-                    c.payStatus = 'self_paid'; c.orderId = ord.id;
+                    c.payStatus = 'self_paid'; c.orderId = ord.id; c.endedAt = Date.now();
                     saveChatState(); notify(`已自行支付「${c.title}」`); rerender();
                 } catch (err) { notify(err.message, 'error'); }
             };
@@ -239,49 +281,67 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
         feed.appendChild(rrRow);
     }
     feed.scrollTop = feed.scrollHeight;
+    if (feed.querySelector('[data-pay-exp]')) {
+        payCountdownTimer = setInterval(() => {
+            if (!feed.isConnected) { clearPayCountdownTimer(); return; }
+            let hitExpire = false;
+            feed.querySelectorAll('[data-pay-exp]').forEach((el) => {
+                const exp = Number(el.dataset.payExp) || 0;
+                if (exp > 0 && Date.now() >= exp) hitExpire = true;
+                else if (exp > 0) el.textContent = `有效期内 · ${formatPayRemaining(exp)}`;
+            });
+            if (hitExpire) {
+                clearPayCountdownTimer();
+                if (expireOverduePayRequests(getChatState()) > 0) rerender();
+            }
+        }, 30000);
+    }
 
     const triggerReply = async (userAction) => {
-        if (contact.status === 'blocked') { appendChatMessage(contact.norm, { sender: 'system', kind: 'text', text: '消息已发出，但被对方拒收了。' }); rerender(); return; }
+        const originChatId = getActiveChatId();
+        if (contact.status === 'blocked') { appendChatMessage(contact.norm, { sender: 'system', kind: 'text', text: '消息已发出，但被对方拒收了。' }, originChatId); rerender(); return; }
         const sub = mainEl.querySelector('#ll-typing-sub'); if (sub) sub.textContent = '对方正在输入…';
         try {
             const res = await generateWeChatReply(contact, userAction);
-            if (res.affectionDelta) upsertContact({ name: contact.name, affection: (contact.affection ?? 50) + res.affectionDelta });
+            const stillSame = getActiveChatId() === originChatId;
+            if (res.affectionDelta) upsertContact({ name: contact.name, affection: (contact.affection ?? 50) + res.affectionDelta }, originChatId);
             if (userAction.kind === 'transfer' && userAction.msgId) {
-                const tg = (st.chats[contact.norm] || []).find((x) => x.id === userAction.msgId);
+                const tg = (getChatState(originChatId).chats[contact.norm] || []).find((x) => x.id === userAction.msgId);
                 if (tg) tg.transferStatus = res.transferDecision === 'reject' ? 'rejected' : 'accepted';
-                if (res.transferDecision === 'reject') { const back = adjustWallet(userAction.amount, `${contact.name}退回转账`, { peer: contact.name }); if (back.ok) tryDirectWriteMvuBalance(back.balance); }
+                if (res.transferDecision === 'reject') { const back = adjustWallet(userAction.amount, `${contact.name}退回转账`, { peer: contact.name, chatId: originChatId }); if (back.ok && stillSame) tryDirectWriteMvuBalance(back.balance); }
                 saveChatState();
             }
-            if (res.behavior === 'block') { upsertContact({ name: contact.name, status: 'blocked' }); recordPendingStoryEvent(`微信中与${contact.name}冲突，对方已拉黑你。`, { type: 'wechat' }); syncPromptInjectionToST(); rerender(); return; }
-            if (res.behavior === 'ignore') { recordPendingStoryEvent(`微信给${contact.name}发了消息，对方已读未回。`, { type: 'wechat' }); syncPromptInjectionToST(); if (sub) sub.textContent = '已读未回'; return; }
+            if (res.behavior === 'block') { upsertContact({ name: contact.name, status: 'blocked' }, originChatId); recordPendingStoryEvent(`微信中与${contact.name}冲突，对方已拉黑你。`, { type: 'wechat', chatId: originChatId }); if (stillSame) { syncPromptInjectionToST(); rerender(); } return; }
+            if (res.behavior === 'ignore') { recordPendingStoryEvent(`微信给${contact.name}发了消息，对方已读未回。`, { type: 'wechat', chatId: originChatId }); if (stillSame) { syncPromptInjectionToST(); if (sub) sub.textContent = '已读未回'; } return; }
             const peerAvs = getBridgeCharacterAvatars(contact.name).moodAvatars || [];
             const lines = [];
             for (const it of res.messages) {
                 await new Promise((r) => setTimeout(r, 400));
+                const liveSame = getActiveChatId() === originChatId;
                 if (it.kind === 'sticker') {
                     const hit = peerAvs.find((a) => a.moodName.includes(it.mood) || it.mood?.includes(a.moodName)) || peerAvs[0];
-                    appendChatMessage(contact.norm, { sender: 'npc', kind: 'sticker', sticker: { ref: hit?.ref || peerAvRef, originCharacter: contact.name, mood: it.mood || hit?.moodName || '日常', caption: it.caption || it.mood || '' } });
+                    appendChatMessage(contact.norm, { sender: 'npc', kind: 'sticker', unread: !liveSame, sticker: { ref: hit?.ref || peerAvRef, originCharacter: contact.name, mood: it.mood || hit?.moodName || '日常', caption: it.caption || it.mood || '' } }, originChatId);
                     lines.push(`[表情:${it.caption || it.mood}]`);
                 } else {
-                    const sent = appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: it.text });
+                    const sent = appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: it.text, unread: !liveSame }, originChatId);
                     lines.push(it.text);
                     if (it.kind === 'voice') {
                         // NPC 发语音条：预先合成并持久化，点击即播，不重复烧接口
                         sent.kind = 'voice';
                         try { sent.audioId = await synthesizeVoiceForMessage(it.text, contact) || ''; } catch { sent.audioId = ''; }
                         saveChatState();
-                    } else if (getSettings().chatAutoTts && it.text) {
+                    } else if (liveSame && getSettings().chatAutoTts && it.text) {
                         enqueueViaTts({ name: contact.name, gender: contact.gender || 'unknown', text: it.text }, { maxQueue: 4 });
                     }
                     if (it.recall && sent) {
-                        setTimeout(() => { sent.originalText = sent.text; sent.kind = 'recalled'; if (it.recallReplace) appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: it.recallReplace }); saveChatState(); rerender(); }, 1800);
+                        setTimeout(() => { sent.originalText = sent.text; sent.kind = 'recalled'; if (it.recallReplace) appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: it.recallReplace }, originChatId); saveChatState(); if (getActiveChatId() === originChatId) rerender(); }, 1800);
                     }
                 }
-                rerender();
+                if (liveSame) rerender();
             }
-            recordPendingStoryEvent(`微信(${contact.name})：你「${userAction.summary}」，对方回「${lines.join(' / ').slice(0, 90)}」`, { type: 'wechat', mvuHint: userAction.mvuHint || '' });
-            syncPromptInjectionToST();
-        } catch (err) { notify(`回复失败：${err.message}`, 'error'); rerender(); }
+            recordPendingStoryEvent(`微信(${contact.name})：你「${userAction.summary}」，对方回「${lines.join(' / ').slice(0, 90)}」`, { type: 'wechat', mvuHint: userAction.mvuHint || '', chatId: originChatId });
+            if (getActiveChatId() === originChatId) syncPromptInjectionToST();
+        } catch (err) { if (getActiveChatId() === originChatId) { notify(`回复失败：${err.message}`, 'error'); rerender(); } }
     };
 
     const rerollBtn = feed.querySelector('#ll-wc-reroll');

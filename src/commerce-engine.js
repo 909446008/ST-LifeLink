@@ -2,7 +2,7 @@
  * ST-LifeLink · 淘宝与闲鱼核心交易引擎（商品流 / 原子下单 / 取件入包 / 砍价聊天 / AI 判决+代码原子退换货 / 闲鱼挂售回血）
  */
 
-import { parseJsonLoose, uid, formatMoney, normalizeName } from './utils.js';
+import { parseJsonLoose, uid, formatMoney, normalizeName, getActiveChatId } from './utils.js';
 import { getChatState, saveChatState, adjustWallet, upsertBackpackItem, appendChatMessage, upsertContact, recordPendingStoryEvent } from './storage.js';
 import { runLifeLinkAi } from './ai-router.js';
 import { renderPromptMessages } from './prompts.js';
@@ -25,7 +25,7 @@ export async function refreshShopFeed(platform = 'taobao', keyword = '') {
         currency: cur,
         context: buildWorldContextSnippet() || '现代都市日常生活',
     });
-    const raw = await runLifeLinkAi({ task: 'commerce', messages, maxTokens: 2000, temperature: 0.9 });
+    const raw = await runLifeLinkAi({ task: 'commerce', messages, temperature: 0.9 });
     const parsed = parseJsonLoose(raw);
     const list = Array.isArray(parsed?.items) ? parsed.items : [];
     if (!list.length) throw new Error('未能刷出商品，请重试');
@@ -46,18 +46,18 @@ export async function refreshShopFeed(platform = 'taobao', keyword = '') {
     return normalized;
 }
 
-export function placeShopOrder({ platform = 'taobao', item, addressId = '', dealPrice = null, giftToNorm = '', giftToName = '', paidBy = '' }) {
+export function placeShopOrder({ platform = 'taobao', item, addressId = '', dealPrice = null, giftToNorm = '', giftToName = '', paidBy = '', chatId = '' }) {
     if (!item?.title) throw new Error('商品信息无效');
-    const st = getChatState();
-    const sh = getShopState();
+    const st = getChatState(chatId);
+    const sh = getShopState(chatId);
     const cur = st.wallet.currency || '¥';
-    const addr = sh.addresses.find((a) => a.id === addressId) || getDefaultAddress();
+    const addr = sh.addresses.find((a) => a.id === addressId) || getDefaultAddress(chatId);
     const finalGiftNorm = giftToNorm || addr?.giftPeerNorm || '';
     const finalGiftName = giftToName || addr?.giftPeerName || '';
     const pay = Math.max(0.01, Math.round((Number(dealPrice ?? item.price) || 0) * 100) / 100);
     // 若由好友代付，则不扣用户余额
     if (!paidBy) {
-        const res = adjustWallet(-pay, `${platform === 'xianyu' ? '闲鱼' : '淘宝'}${finalGiftName ? `送礼(${finalGiftName})` : '购买'} · ${item.title}`, { peer: finalGiftName || item.shop, source: platform });
+        const res = adjustWallet(-pay, `${platform === 'xianyu' ? '闲鱼' : '淘宝'}${finalGiftName ? `送礼(${finalGiftName})` : '购买'} · ${item.title}`, { peer: finalGiftName || item.shop, source: platform, chatId });
         if (!res.ok) throw new Error(res.error || '余额不足，无法下单');
         tryDirectWriteMvuBalance(res.balance);
     }
@@ -85,16 +85,17 @@ export function placeShopOrder({ platform = 'taobao', item, addressId = '', deal
     };
     sh.tbOrders.unshift(order);
     if (sh.tbOrders.length > 60) sh.tbOrders = sh.tbOrders.slice(0, 60);
-    if (paidBy) bumpAppBadge(platform === 'xianyu' ? 'xianyu' : 'taobao', 1);
+    if (paidBy) bumpAppBadge(platform === 'xianyu' ? 'xianyu' : 'taobao', 1, chatId);
     const evSummary = paidBy
         ? `${paidBy}帮你代付了${platform === 'xianyu' ? '闲鱼' : '淘宝'}商品「${item.title}」（${formatMoney(pay, cur)}）`
         : (finalGiftName
             ? `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}买了「${item.title}」寄给${finalGiftName}（实付 ${formatMoney(pay, cur)}）`
             : `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}下单了「${item.title}」（实付 ${formatMoney(pay, cur)}）`);
     recordPendingStoryEvent(evSummary, {
-        type: 'commerce', tier: 'core', mvuHint: paidBy ? '' : `余额减少 ${formatMoney(pay, cur)}`,
+        type: 'commerce', tier: 'core', mvuHint: paidBy ? '' : `余额减少 ${formatMoney(pay, cur)}`, chatId,
     });
-    saveChatState(); syncPromptInjectionToST();
+    saveChatState();
+    if (!chatId || chatId === getActiveChatId()) syncPromptInjectionToST();
     return order;
 }
 
@@ -132,18 +133,23 @@ export async function confirmOrderPickup(orderId) {
             upsertContact({ name: peer.name, affection: (Number(peer.affection) || 50) + gain });
             recordPendingStoryEvent(`寄给${peer.name}的礼物「${ord.title}」已签收，好感 +${gain}`, { type: 'commerce', tier: 'core' });
             saveChatState(); syncPromptInjectionToST();
-            // 异步触发好友在微信主动发晒礼/感谢/吐槽消息（不阻塞当前按钮）
+            // 异步触发好友在微信主动发晒礼/感谢/吐槽消息（锁原始会话，绝不串会话）
+            const originChatId = getActiveChatId();
             generateWeChatReply(peer, {
                 kind: 'text',
                 text: `（系统触发：你刚拆开用户网购寄给你的快递礼物「${ord.title}」，价值 ${formatMoney(ord.price, st.wallet.currency || '¥')}，简介：${ord.desc || '无'}。请按你的性格主动发 1~2 条微信给用户反馈收礼心情）`,
             }).then((reply) => {
                 const lines = (reply?.messages || []).filter((m) => m?.text).slice(0, 2);
                 if (!lines.length) lines.push({ text: `刚收到你寄的「${ord.title}」啦，谢谢你！` });
-                lines.forEach((m) => appendChatMessage(peer.norm, { sender: 'npc', kind: 'text', text: m.text, unread: true }));
-                emitDanmakuNotice({ app: 'wechat', title: `${peer.name} 收到礼物`, body: lines[0].text.slice(0, 38), peerNorm: peer.norm });
+                lines.forEach((m) => appendChatMessage(peer.norm, { sender: 'npc', kind: 'text', text: m.text, unread: true }, originChatId));
+                if (getActiveChatId() === originChatId) {
+                    emitDanmakuNotice({ app: 'wechat', title: `${peer.name} 收到礼物`, body: lines[0].text.slice(0, 38), peerNorm: peer.norm });
+                }
             }).catch(() => {
-                appendChatMessage(peer.norm, { sender: 'npc', kind: 'text', text: `快递收到了！你寄的「${ord.title}」我拆开看了，真有心。`, unread: true });
-                emitDanmakuNotice({ app: 'wechat', title: `${peer.name} 收到礼物`, body: `拆开了你寄的「${ord.title}」`, peerNorm: peer.norm });
+                appendChatMessage(peer.norm, { sender: 'npc', kind: 'text', text: `快递收到了！你寄的「${ord.title}」我拆开看了，真有心。`, unread: true }, originChatId);
+                if (getActiveChatId() === originChatId) {
+                    emitDanmakuNotice({ app: 'wechat', title: `${peer.name} 收到礼物`, body: `拆开了你寄的「${ord.title}」`, peerNorm: peer.norm });
+                }
             });
             return { order: ord, giftDelivered: true, peerName: peer.name };
         }
@@ -172,7 +178,7 @@ export async function sendCommerceChat({ chatKey, role, itemTitle, price, floorP
         role, item: itemTitle, price: String(price), floor: String(floorPrice || Math.round(price * 0.72)),
         history, text, context: buildWorldContextSnippet() || '日常生活',
     });
-    const raw = await runLifeLinkAi({ task: 'commerce', messages, maxTokens: 1600, temperature: 0.85 });
+    const raw = await runLifeLinkAi({ task: 'commerce', messages, temperature: 0.85 });
     const parsed = parseJsonLoose(raw) || {};
     const replies = Array.isArray(parsed.messages) && parsed.messages.length ? parsed.messages.slice(0, 3) : [String(raw || '好的亲，我看一下').trim().slice(0, 80)];
     const deal = Number(parsed.deal) > 0 ? Math.round(Number(parsed.deal) * 100) / 100 : 0;
@@ -199,7 +205,7 @@ export async function applyAfterSale({ orderId, kind = 'return', reason = '' }) 
         reason: reason || '不太合适，想申请售后',
         shop: ord.shop, context: buildWorldContextSnippet() || '日常生活',
     });
-    const raw = await runLifeLinkAi({ task: 'commerce', messages, maxTokens: 1600, temperature: 0.7 });
+    const raw = await runLifeLinkAi({ task: 'commerce', messages, temperature: 0.7 });
     const p = parseJsonLoose(raw) || {};
     const approve = Boolean(p.approve);
     const reply = String(p.reply || (approve ? '好的，已为您通过售后申请。' : '抱歉，暂不符合退换条件。')).trim().slice(0, 120);
@@ -274,7 +280,7 @@ export async function summonXianyuBuyers(listingId) {
         item: l.name, price: String(l.price), desc: l.desc,
         currency: st.wallet.currency || '¥', context: buildWorldContextSnippet() || '日常生活',
     });
-    const raw = await runLifeLinkAi({ task: 'commerce', messages, maxTokens: 1600, temperature: 0.92 });
+    const raw = await runLifeLinkAi({ task: 'commerce', messages, temperature: 0.92 });
     const parsed = parseJsonLoose(raw);
     const arr = Array.isArray(parsed?.buyers) ? parsed.buyers : [];
     if (!arr.length) throw new Error('暂时还没刷出新买家，稍后再试');

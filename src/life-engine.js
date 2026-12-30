@@ -22,13 +22,13 @@ import { runProactiveCommerceEvent } from './commerce-engine.js';
 export function buildWorldContextSnippet() {
     const ctx = getSTContext();
     const ch = ctx?.characters?.[ctx?.characterId];
-    const recent = (ctx?.chat || []).slice(-6).map((m) => `${m.name || '旁白'}：${String(m.mes || '').slice(0, 220)}`).join('\n');
+    const recent = (ctx?.chat || []).slice(-6).map((m) => `${m.name || '旁白'}：${String(m.mes || '').slice(0, 2000)}`).join('\n');
     return [
         ch?.name ? `主角/角色：${ch.name}` : '',
-        ch?.description ? `设定：${String(ch.description).slice(0, 420)}` : '',
-        ch?.scenario ? `场景：${String(ch.scenario).slice(0, 280)}` : '',
+        ch?.description ? `设定：${String(ch.description).slice(0, 6000)}` : '',
+        ch?.scenario ? `场景：${String(ch.scenario).slice(0, 3000)}` : '',
         recent ? `近期正文：\n${recent}` : '',
-    ].filter(Boolean).join('\n');
+    ].filter(Boolean).join('\n').slice(0, 35000);
 }
 
 export async function rollInitialWalletBalance() {
@@ -40,7 +40,7 @@ export async function rollInitialWalletBalance() {
         currency: st.wallet.currency || getSettings().defaultCurrency || '¥',
         context: buildWorldContextSnippet() || '现代都市日常生活',
     });
-    const raw = await runLifeLinkAi({ task: 'questGen', messages, maxTokens: 240, temperature: 0.9 });
+    const raw = await runLifeLinkAi({ task: 'questGen', messages, temperature: 0.9 });
     const parsed = parseJsonLoose(raw) || {};
     const bal = Math.max(0, Math.round((Number(parsed.balance) || Math.floor(180 + Math.random() * 1600)) * 100) / 100);
     const cur = String(parsed.currency || st.wallet.currency || '¥').trim().slice(0, 6) || '¥';
@@ -82,7 +82,7 @@ export async function generateQuest({ replaceId = '' } = {}) {
         contacts,
         context: buildWorldContextSnippet() || '日常生活情境',
     });
-    const raw = await runLifeLinkAi({ task: 'questGen', messages, maxTokens: 360, temperature: 0.92 });
+    const raw = await runLifeLinkAi({ task: 'questGen', messages, temperature: 0.92 });
     const p = parseJsonLoose(raw) || {};
     const q = {
         id: uid('qst'),
@@ -168,7 +168,7 @@ export async function runProactiveAppAction(appKey) {
             story: buildWorldContextSnippet(),
             history: hist,
         });
-        const raw = await runLifeLinkAi({ task: 'proactivePush', messages, maxTokens: 280, temperature: 0.9 });
+        const raw = await runLifeLinkAi({ task: 'proactivePush', messages, temperature: 0.9 });
         const parsed = parseJsonLoose(raw);
         const list = Array.isArray(parsed?.messages) && parsed.messages.length > 0
             ? parsed.messages.slice(0, 2)

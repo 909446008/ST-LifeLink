@@ -1,7 +1,7 @@
 /**
  * ST-LifeLink · 多模态附件处理（粘贴截图 / 手机拍照 / 相册图片 / 真实文本文件读取）
  * - 图片压缩：发模型用 1024px JPEG，聊天落盘缩略图用 320px JPEG（防配置膨胀）
- * - 文本/代码/JSON/CSV/MD 文件：直接读取前 12,000 字喂给大模型真实审阅
+ * - 文本/代码/JSON/CSV/MD 文件：直接读取前 35,000 字喂给大模型真实审阅
  */
 
 const TEXT_EXT_RE = /\.(txt|md|markdown|json|csv|tsv|xml|yaml|yml|ini|log|js|ts|jsx|tsx|py|java|c|cpp|h|css|html|htm|sql|sh|bat|ps1)$/i;
@@ -71,7 +71,7 @@ export async function prepareAttachmentFromFile(file) {
     const isText = mime.startsWith('text/') || /json|xml|javascript|csv/i.test(mime) || TEXT_EXT_RE.test(name);
     if (isText) {
         const rawText = await file.text();
-        const maxLen = 12000;
+        const maxLen = 35000;
         const truncated = rawText.length > maxLen;
         return {
             kind: 'file',

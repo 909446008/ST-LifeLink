@@ -10,6 +10,29 @@ import { getSTContext } from './utils.js';
 import { getSettings, LIFELINK_TASKS } from './settings.js';
 import { getBridgeAiProfiles, callBridgeAi, hasBubbleBridge } from './bridge-client.js';
 
+export const DEFAULT_MAX_TOKENS = 35000;
+const MODEL_MAX_TOKENS_CAP = new Map();
+const MAX_TOKENS_LADDER = [32768, 16384, 8192, 4096];
+
+export function parseMaxTokensCapFromError(errText, currentBudget) {
+    const t = String(errText || '');
+    if (!/(max_tokens|max_completion_tokens|output[\s_-]*tokens?|token[\s_-]*limit|maximum.*token|valid range|range\s*\[)/i.test(t)) {
+        return 0;
+    }
+    const patterns = [
+        /\[\s*\d+\s*,\s*(\d{3,6})\s*\]/i,
+        /(?:<=|=<|at most|maximum(?:\s+(?:allowed|value|output|completion|tokens?|limit))*(?:\s+(?:is|of))?|max(?:imum)?\s*(?:output|completion)?\s*tokens?(?:\s*(?:is|allowed))?|cannot exceed|exceeds?(?:\s+the)?(?:\s+maximum)?|limit(?:\s+of|\s+is)?)\s*[:=]?\s*(\d{3,6})/i,
+    ];
+    for (const re of patterns) {
+        const m = t.match(re);
+        if (m) {
+            const n = Number(m[1]);
+            if (Number.isFinite(n) && n >= 256 && n < currentBudget) return n;
+        }
+    }
+    return MAX_TOKENS_LADDER.find((n) => n < currentBudget) || 0;
+}
+
 export function listAvailableModelChoices() {
     const out = [{ value: 'auto', label: '自动优先（BubbleSkin 默认 / 酒馆当前）' }];
     const bridgeProfiles = getBridgeAiProfiles();
@@ -71,8 +94,8 @@ export async function testLocalAiProfile(profile) {
         systemPrompt: 'Reply OK only.',
         userPrompt: 'Ping',
         temperature: 0,
-        maxTokens: 12,
-        timeoutMs: 15000,
+        maxTokens: 1024,
+        timeoutMs: 20000,
     });
     return { ok: true, ms: Math.round(performance.now() - t0) };
 }
@@ -96,6 +119,7 @@ async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, im
         ? messages
         : [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), userMsg];
 
+    const cacheKey = `${url}::${profile.model}`;
     const doReq = async (budget) => {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -106,7 +130,13 @@ async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, im
                 signal: ctl.signal,
                 body: JSON.stringify({ model: profile.model, temperature, max_tokens: budget, messages: bodyMsgs }),
             });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            if (!res.ok) {
+                const errText = await res.text().catch(() => '');
+                const err = new Error(`HTTP ${res.status}${errText ? ` (${errText.slice(0, 120)})` : ''}`);
+                err.httpStatus = res.status;
+                err.errText = errText;
+                throw err;
+            }
             const data = await res.json();
             const choice = data?.choices?.[0];
             return { text: extractMessageText(choice?.message), finish: choice?.finish_reason || '' };
@@ -115,11 +145,32 @@ async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, im
         }
     };
 
-    const first = await doReq(maxTokens);
+    const cachedCap = MODEL_MAX_TOKENS_CAP.get(cacheKey) || 0;
+    let budget = cachedCap > 0 ? Math.min(maxTokens, cachedCap) : maxTokens;
+    let first = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+            first = await doReq(budget);
+            break;
+        } catch (err) {
+            if (err?.httpStatus === 400) {
+                const nextCap = parseMaxTokensCapFromError(err.errText || err.message, budget);
+                if (nextCap > 0 && nextCap < budget) {
+                    MODEL_MAX_TOKENS_CAP.set(cacheKey, nextCap);
+                    budget = nextCap;
+                    continue;
+                }
+            }
+            throw err;
+        }
+    }
     // 兼容带思维链（reasoning_tokens）的模型：若因预算全耗在思考上导致正文为空，自动扩预算重试一次
-    if (!first.text.trim() && first.finish === 'length' && maxTokens < 3600) {
-        const retry = await doReq(Math.min(4096, Math.max(2400, maxTokens * 2)));
-        return retry.text;
+    if (!first.text.trim() && first.finish === 'length' && budget < DEFAULT_MAX_TOKENS) {
+        const nextBudget = cachedCap > 0 ? Math.min(cachedCap, DEFAULT_MAX_TOKENS) : DEFAULT_MAX_TOKENS;
+        if (nextBudget > budget) {
+            const retry = await doReq(nextBudget);
+            return retry.text;
+        }
     }
     return first.text;
 }
@@ -148,11 +199,11 @@ export async function runLifeLinkAi({
     messages = null,
     imageDataUrl = '',
     temperature = 0.7,
-    maxTokens = 1600,
-    timeoutMs = 45000,
+    maxTokens = DEFAULT_MAX_TOKENS,
+    timeoutMs = 60000,
 }) {
-    // 思考模型（如 DeepSeek/GLM 推理档）会将 reasoning_tokens 计入 max_tokens，设定安全下限防止正文被截空
-    const safeMaxTokens = Math.max(1600, Number(maxTokens) || 1600);
+    // 默认放开输出上限至 35000，避免推理/思考模型或长回复被截空；如上游上限更低会自动 400 降级适配
+    const safeMaxTokens = Math.max(DEFAULT_MAX_TOKENS, Number(maxTokens) || DEFAULT_MAX_TOKENS);
     const multimodalMsgs = (!messages && imageDataUrl)
         ? [
             ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),

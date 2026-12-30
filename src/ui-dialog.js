@@ -16,14 +16,15 @@ export function openFormDialog({ title = '输入', fields = [], submitText = '�
         const fieldsHtml = fields.map((f) => {
             const val = escapeHtml(f.value ?? '');
             const ph = escapeHtml(f.placeholder || '');
+            const fn = escapeHtml(f.name);
             if (f.type === 'textarea') {
-                return `<label class="ll-field"><span>${escapeHtml(f.label)}</span><textarea class="ll-input" name="${escapeHtml(f.name)}" rows="${f.rows || 3}" placeholder="${ph}">${val}</textarea></label>`;
+                return `<label class="ll-field" data-field="${fn}"><span>${escapeHtml(f.label)}</span><textarea class="ll-input" name="${fn}" rows="${f.rows || 3}" placeholder="${ph}">${val}</textarea></label>`;
             }
             if (f.type === 'select') {
                 const opts = (f.options || []).map((o) => `<option value="${escapeHtml(o.value)}" ${o.value === f.value ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
-                return `<label class="ll-field"><span>${escapeHtml(f.label)}</span><select class="ll-select" name="${escapeHtml(f.name)}">${opts}</select></label>`;
+                return `<label class="ll-field" data-field="${fn}"><span>${escapeHtml(f.label)}</span><select class="ll-select" name="${fn}">${opts}</select></label>`;
             }
-            return `<label class="ll-field"><span>${escapeHtml(f.label)}</span><input class="ll-input" type="${escapeHtml(f.type || 'text')}" name="${escapeHtml(f.name)}" placeholder="${ph}" value="${val}" /></label>`;
+            return `<label class="ll-field" data-field="${fn}"><span>${escapeHtml(f.label)}</span><input class="ll-input" type="${escapeHtml(f.type || 'text')}" name="${fn}" placeholder="${ph}" value="${val}" /></label>`;
         }).join('');
 
         mask.innerHTML = `
@@ -43,21 +44,44 @@ export function openFormDialog({ title = '输入', fields = [], submitText = '�
         document.body.appendChild(mask);
         enhanceCustomSelects(mask);
 
-        const close = (val) => { mask.remove(); resolve(val); };
+        const onEsc = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(null); } };
+        const close = (val) => { document.removeEventListener('keydown', onEsc); mask.remove(); resolve(val); };
+        document.addEventListener('keydown', onEsc);
         mask.addEventListener('click', (e) => { if (e.target === mask) close(null); });
         mask.querySelectorAll('[data-cancel]').forEach((b) => { b.onclick = () => close(null); });
         const form = mask.querySelector('form');
+        const readCurrentValues = () => {
+            const cur = {};
+            for (const f of fields) {
+                const el = form.elements.namedItem(f.name);
+                cur[f.name] = el ? String(el.value || '').trim() : '';
+            }
+            return cur;
+        };
+        const syncVisibility = () => {
+            const cur = readCurrentValues();
+            for (const f of fields) {
+                if (typeof f.visibleWhen !== 'function') continue;
+                const wrap = form.querySelector(`[data-field="${CSS.escape ? CSS.escape(f.name) : f.name}"]`);
+                if (wrap) wrap.style.display = f.visibleWhen(cur) ? '' : 'none';
+            }
+        };
+        syncVisibility();
+        form.addEventListener('change', syncVisibility);
+        form.addEventListener('input', syncVisibility);
         const firstInput = form.querySelector('input, textarea, select');
         setTimeout(() => firstInput?.focus(), 20);
 
         form.onsubmit = async (e) => {
             e.preventDefault();
             const errEl = form.querySelector('#ll-dlg-err');
+            const cur = readCurrentValues();
             const values = {};
             for (const f of fields) {
+                const visible = typeof f.visibleWhen === 'function' ? Boolean(f.visibleWhen(cur)) : true;
                 const el = form.elements.namedItem(f.name);
                 const raw = el ? String(el.value || '').trim() : '';
-                if (f.required && !raw) {
+                if (visible && f.required && !raw) {
                     errEl.textContent = `请填写${f.label}`;
                     el?.focus();
                     return;
@@ -90,5 +114,8 @@ export function openImageLightbox(src, title = '图片预览') {
         </div>
     `;
     document.body.appendChild(mask);
-    mask.addEventListener('click', (e) => { if (e.target === mask || e.target.closest('[data-close]')) mask.remove(); });
+    const onEsc = (e) => { if (e.key === 'Escape') close(); };
+    const close = () => { document.removeEventListener('keydown', onEsc); mask.remove(); };
+    document.addEventListener('keydown', onEsc);
+    mask.addEventListener('click', (e) => { if (e.target === mask || e.target.closest('[data-close]')) close(); });
 }

@@ -250,7 +250,7 @@ export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWit
                 <div class="ll-shop-desc">${escapeHtml(it.desc)}</div>
                 <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
                 <div class="ll-shop-acts">
-                    <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付/转</button>
+                    <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付</button>
                     <button type="button" class="ll-btn-xs" data-a="chat">客服</button>
                     <button type="button" class="ll-btn-xs ll-btn-pri" data-a="buy">购买</button>
                 </div>
@@ -401,7 +401,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
                 <div class="ll-shop-desc">${escapeHtml(it.desc)}</div>
                 <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
                 <div class="ll-shop-acts">
-                    <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付/转</button>
+                    <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付</button>
                     <button type="button" class="ll-btn-xs" data-a="haggle">砍价</button>
                     <button type="button" class="ll-btn-xs ll-btn-pri" data-a="buy">拍下</button>
                 </div>

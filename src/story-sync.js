@@ -146,14 +146,13 @@ export async function scanStoryFloorAndSync({ floorIndex = null, onNotify = null
             user: userName,
             time: `${st.worldTime.date} ${st.worldTime.time}`,
             currency: st.wallet.currency,
-            floorText: String(msg.mes).slice(0, 2600),
+            floorText: String(msg.mes).slice(0, 35000),
         });
         const raw = await runLifeLinkAi({
             task: 'storyScan',
             messages,
             temperature: 0.15,
-            maxTokens: 750,
-            timeoutMs: 32000,
+            timeoutMs: 45000,
         });
         const data = parseJsonLoose(raw);
         if (!data || typeof data !== 'object') return { parsed: false };

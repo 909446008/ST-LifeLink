@@ -11,7 +11,7 @@ function getStoryContextBrief() {
     const ctx = getSTContext();
     const st = getChatState();
     const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
-    const recent = chat.slice(-5).map((m) => `${m.name || '旁白'}：${String(m.mes || '').replace(/\s+/g, ' ').slice(0, 220)}`).join('\n');
+    const recent = chat.slice(-6).map((m) => `${m.name || '旁白'}：${String(m.mes || '').replace(/\s+/g, ' ').slice(0, 2000)}`).join('\n').slice(0, 12000);
     const known = (st.contacts || []).slice(0, 8).map((c) => `${c.name}(${c.relation || '熟人'},好感${c.affection ?? 50})`).join('、');
     return `用户：${ctx?.name1 || '用户'}\n剧情时间：${st.worldTime.date} ${st.worldTime.time}\n熟人列表：${known || '暂无'}\n近期正楼剧情：\n${recent || '（日常都市生活）'}`;
 }
@@ -30,14 +30,14 @@ export async function generateQqGroupReplies(group, userText) {
         user: ctx?.name1 || '我',
         text: userText,
     });
-    const raw = await runLifeLinkAi({ task: 'wechatChat', messages, temperature: 0.85, maxTokens: 420 });
+    const raw = await runLifeLinkAi({ task: 'wechatChat', messages, temperature: 0.85 });
     const data = parseJsonLoose(raw);
     return (Array.isArray(data?.replies) ? data.replies : []).filter((x) => x?.author && x?.text).slice(0, 3);
 }
 
 export async function generateTiebaFeed(barName) {
     const messages = renderPromptMessages('tiebaFeed', { bar: barName, context: getStoryContextBrief() });
-    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9, maxTokens: 2600 });
+    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9 });
     const data = parseJsonLoose(raw);
     const posts = Array.isArray(data?.posts) ? data.posts : [];
     const st = getChatState();
@@ -69,14 +69,14 @@ export async function generateTiebaReplies(post, userReplyText) {
         content: post.content,
         reply: userReplyText,
     });
-    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9, maxTokens: 360 });
+    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9 });
     const data = parseJsonLoose(raw);
     return (Array.isArray(data?.replies) ? data.replies : []).filter((r) => r?.text).slice(0, 3);
 }
 
 export async function generateDouyinFeed() {
     const messages = renderPromptMessages('douyinFeed', { context: getStoryContextBrief() });
-    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9, maxTokens: 2600 });
+    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9 });
     const data = parseJsonLoose(raw);
     const list = Array.isArray(data?.videos) ? data.videos : [];
     return list.filter((v) => v?.title).slice(0, 3).map((v) => ({
@@ -99,7 +99,7 @@ export async function generateLiveDanmakuBatch(roomTitle, userLine = '') {
         room: roomTitle,
         userLine: userLine ? `用户刚发了弹幕：「${userLine}」` : '请生成一波热闹弹幕。',
     });
-    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.92, maxTokens: 380 });
+    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.92 });
     const data = parseJsonLoose(raw);
     return (Array.isArray(data?.danmaku) ? data.danmaku : []).filter((d) => d?.text).slice(0, 6);
 }
