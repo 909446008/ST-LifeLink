@@ -18,7 +18,7 @@ function formatRewardText(q, currency) {
 export function buildQuestWidgetHtml(st, variant = 'phone') {
     const cur = st.wallet.currency || '¥';
     const active = (st.quests || []).filter((q) => q.status === 'active');
-    const shown = variant === 'phone' ? active.slice(0, 1) : active.slice(0, 2);
+    const shown = variant === 'phone' ? active.slice(0, 1) : (variant === 'desktop' ? active.slice(0, 6) : active.slice(0, 2));
 
     const itemsHtml = shown.length > 0
         ? shown.map((q) => `

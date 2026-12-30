@@ -23,10 +23,11 @@ export function createDefaultSettings() {
     return {
         enabled: true,
         fabVisible: true,
-        fabPos: { side: 'right', topPct: 62 },
+        fabPos: { side: 'right', topPct: 56 },
         shellMode: 'auto', // auto（自动识别真机形态）| phone | tablet | desktop
         lockDeviceMode: false, // 开启后隐藏顶栏切换条，严格锁定真机自动识别形态
         shellBounds: null, // 桌面端记住用户拖拽后的位置与尺寸 { left, top, width, height }
+        desktopWidgets: null, // 电脑端常驻桌面组件位置与尺寸
         panelSkinMode: 'host', // host（跟随酒馆）| builtin（内置皮肤）
         themeMode: 'auto', // auto | dark | light
         themeManual: 'dark',

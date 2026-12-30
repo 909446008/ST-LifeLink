@@ -9,6 +9,7 @@ import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
 import { svgIcon } from './ui-icons.js';
 import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
 import { setDanmakuJumpHandler, emitDanmakuNotice } from './ui-danmaku.js';
+import { renderDesktopWidgetsLayer } from './ui-desktop-widgets.js';
 import { stopTtsPlayback } from './bridge-client.js';
 import { closeActiveCustomSelect } from './ui-select.js';
 import { renderWeChatApp } from './ui-wechat.js';
@@ -239,10 +240,10 @@ export function renderShellContent() {
     if (tileBtn) tileBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
     const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
     if (qBtn) {
-        const qCount = (st.quests || []).filter((q) => q.status === 'active').length;
+        const vis = s.desktopWidgets?.visible !== false;
         qBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
-        qBtn.classList.toggle('active', desktopQuestOpen);
-        qBtn.textContent = qCount > 0 ? `委托 ${qCount}` : '委托';
+        qBtn.classList.toggle('active', vis);
+        qBtn.textContent = '组件';
     }
     const island = overlayEl.querySelector('#ll-island');
     if (island) island.style.display = mode === 'phone' ? 'inline-flex' : 'none';
@@ -265,23 +266,14 @@ export function renderShellContent() {
         dock.style.display = 'flex';
         const runningIds = new Set(getOpenDesktopWindows().map((w) => w.appId));
         dock.innerHTML = APPS.map((a) => appIconHtml(a, unread, runningIds.has(a.id))).join('');
-        renderDesktopWindows(stage, { renderAppContent: renderAppInto, onStateChange: () => renderShellContent() });
-        if (getOpenDesktopWindows().length === 0) {
-            stage.innerHTML = `
-                <div class="ll-mac-desktop-empty">
-                    <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
-                    <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')} · 余额 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</div>
-                    <div class="ll-mac-empty-qw">${buildQuestWidgetHtml(st, 'desktop')}</div>
-                </div>
-            `;
-            bindQuestWidgetEvents(stage, { rerender: () => renderShellContent(), notify: showToastNotice });
-        } else if (desktopQuestOpen) {
-            const pop = document.createElement('div');
-            pop.className = 'll-mac-qpop';
-            pop.innerHTML = buildQuestWidgetHtml(st, 'desktop');
-            stage.appendChild(pop);
-            bindQuestWidgetEvents(pop, { rerender: () => renderShellContent(), notify: showToastNotice });
-        }
+        stage.innerHTML = '<div class="ll-mac-widgets-layer" id="ll-mac-widgets"></div><div class="ll-mac-wins-layer" id="ll-mac-wins"></div>';
+        renderDesktopWidgetsLayer(stage.querySelector('#ll-mac-widgets'), stage, {
+            openApp,
+            rerender: () => renderShellContent(),
+            notify: showToastNotice,
+        });
+        renderDesktopWindows(stage.querySelector('#ll-mac-wins'), { renderAppContent: renderAppInto, onStateChange: () => renderShellContent() });
+        restoreScrollPositions(stage, scrollSnap);
     } else if (!activeApp) {
         homeBar.style.display = 'none';
         if (mode === 'tablet') {
@@ -439,18 +431,23 @@ export function openLifeLinkShell(target = '') {
         saveSettings(); syncThemeButtonsOnly();
     };
     overlayEl.querySelector('#ll-mac-qbtn').onclick = () => {
-        desktopQuestOpen = !desktopQuestOpen;
+        const s = getSettings();
+        if (!s.desktopWidgets) s.desktopWidgets = { visible: true };
+        s.desktopWidgets.visible = s.desktopWidgets.visible === false;
+        saveSettings();
         const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
-        if (qBtn) qBtn.classList.toggle('active', desktopQuestOpen);
+        if (qBtn) qBtn.classList.toggle('active', s.desktopWidgets.visible);
+        const wLayer = overlayEl.querySelector('#ll-mac-widgets');
         const stage = overlayEl.querySelector('#ll-stage');
-        if (!stage || getOpenDesktopWindows().length === 0) { renderShellContent(); return; }
-        stage.querySelector('.ll-mac-qpop')?.remove();
-        if (desktopQuestOpen) {
-            const pop = document.createElement('div');
-            pop.className = 'll-mac-qpop';
-            pop.innerHTML = buildQuestWidgetHtml(getChatState(), 'desktop');
-            stage.appendChild(pop);
-            bindQuestWidgetEvents(pop, { rerender: () => renderShellContent(), notify: showToastNotice });
+        if (wLayer && stage) {
+            renderDesktopWidgetsLayer(wLayer, stage, {
+                openApp: (id) => {
+                    const meta = APPS.find((a) => a.id === id);
+                    if (meta) { openOrFocusDesktopWindow(meta, stage.getBoundingClientRect()); renderShellContent(); }
+                },
+                rerender: () => renderShellContent(),
+                notify: showToastNotice,
+            });
         }
     };
     overlayEl.querySelector('#ll-tile-btn').onclick = () => {
@@ -480,35 +477,79 @@ export function mountLifeLinkFab() {
     fabEl.innerHTML = '<span class="ll-fab-glyph">L</span><span class="ll-fab-badge" style="display:none;">0</span>';
     document.body.appendChild(fabEl);
 
+    const isMobTouch = () => window.innerWidth <= 760 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    let fabIdleTimer = null;
+    const scheduleFabIdle = (delay = 1500) => {
+        if (fabIdleTimer) clearTimeout(fabIdleTimer);
+        fabEl.classList.remove('ll-fab-peek', 'll-fab-mob-idle');
+        fabIdleTimer = setTimeout(() => {
+            if (fabEl.classList.contains('ll-fab-dragging')) return;
+            if (isMobTouch()) fabEl.classList.add('ll-fab-mob-idle');
+            else fabEl.classList.add('ll-fab-peek');
+        }, delay);
+    };
     const applyPos = () => {
-        const pos = getSettings().fabPos || { side: 'right', topPct: 62 };
-        fabEl.style.top = `${Math.max(12, Math.min(84, Number(pos.topPct) || 62))}%`;
-        if (pos.side === 'left') { fabEl.style.left = '16px'; fabEl.style.right = 'auto'; }
-        else { fabEl.style.right = '16px'; fabEl.style.left = 'auto'; }
+        const pos = getSettings().fabPos || { side: 'right', topPct: 56 };
+        const mob = isMobTouch();
+        const minTop = mob ? 64 : 56;
+        const maxTop = window.innerHeight - (mob ? 96 : 60);
+        const topPx = Math.max(minTop, Math.min(maxTop, (window.innerHeight * (Number(pos.topPct) || 56)) / 100));
+        fabEl.style.top = `${Math.round(topPx)}px`;
+        fabEl.classList.toggle('ll-fab-mobile', mob);
+        fabEl.classList.toggle('ll-fab-side-left', pos.side === 'left');
+        fabEl.classList.toggle('ll-fab-side-right', pos.side !== 'left');
+        const gap = mob ? 16 : 10;
+        if (pos.side === 'left') { fabEl.style.left = `${gap}px`; fabEl.style.right = 'auto'; }
+        else { fabEl.style.right = `${gap}px`; fabEl.style.left = 'auto'; }
+        if (mob) fabEl.classList.remove('ll-fab-peek');
     };
     applyPos();
+    scheduleFabIdle(1500);
 
-    let dragging = false, moved = false, sx = 0, sy = 0, startTop = 0;
+    let dragging = false, moved = false, sx = 0, sy = 0, startLeft = 0, startTop = 0;
     fabEl.addEventListener('pointerdown', (e) => {
-        dragging = true; moved = false; sx = e.clientX; sy = e.clientY;
-        startTop = fabEl.getBoundingClientRect().top;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        dragging = true; moved = false;
+        if (fabIdleTimer) clearTimeout(fabIdleTimer);
+        fabEl.classList.remove('ll-fab-peek', 'll-fab-mob-idle');
+        sx = e.clientX; sy = e.clientY;
+        const r = fabEl.getBoundingClientRect();
+        startLeft = r.left; startTop = r.top;
+        try { fabEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     });
-    window.addEventListener('pointermove', (e) => {
+    fabEl.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) moved = true;
+        const dx = e.clientX - sx, dy = e.clientY - sy;
+        if (!moved && Math.hypot(dx, dy) > 6) {
+            moved = true;
+            fabEl.classList.add('ll-fab-dragging');
+            fabEl.style.right = 'auto';
+        }
         if (!moved) return;
-        fabEl.style.top = `${Math.max(48, Math.min(window.innerHeight - 64, startTop + (e.clientY - sy)))}px`;
+        const w = fabEl.offsetWidth || 44;
+        const nl = Math.max(4, Math.min(window.innerWidth - w - 4, startLeft + dx));
+        const nt = Math.max(48, Math.min(window.innerHeight - w - 8, startTop + dy));
+        fabEl.style.left = `${Math.round(nl)}px`;
+        fabEl.style.top = `${Math.round(nt)}px`;
     });
-    window.addEventListener('pointerup', (e) => {
+    const finishDrag = (e) => {
         if (!dragging) return;
         dragging = false;
+        fabEl.classList.remove('ll-fab-dragging');
         if (moved) {
-            const pct = Math.round((fabEl.getBoundingClientRect().top / Math.max(1, window.innerHeight)) * 100);
-            const side = e.clientX < window.innerWidth / 2 ? 'left' : 'right';
-            getSettings().fabPos = { side, topPct: Math.max(12, Math.min(84, pct)) };
+            const r = fabEl.getBoundingClientRect();
+            const pct = Math.round((r.top / Math.max(1, window.innerHeight)) * 100);
+            const side = (r.left + r.width / 2) < window.innerWidth / 2 ? 'left' : 'right';
+            getSettings().fabPos = { side, topPct: Math.max(10, Math.min(86, pct)) };
             applyPos(); saveSettings();
         }
-    });
+        scheduleFabIdle(1500);
+        try { if (e?.pointerId != null) fabEl.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    };
+    fabEl.addEventListener('pointerup', finishDrag);
+    fabEl.addEventListener('pointercancel', finishDrag);
+    fabEl.addEventListener('mouseenter', () => { if (fabIdleTimer) clearTimeout(fabIdleTimer); fabEl.classList.remove('ll-fab-peek', 'll-fab-mob-idle'); });
+    fabEl.addEventListener('mouseleave', () => scheduleFabIdle(1200));
     fabEl.addEventListener('click', (e) => {
         if (moved) { e.preventDefault(); return; }
         openLifeLinkShell();
