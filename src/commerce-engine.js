@@ -179,15 +179,22 @@ export async function sendCommerceChat({ chatKey, role, itemTitle, price, floorP
         history, text, context: buildWorldContextSnippet() || '日常生活',
     });
     const raw = await runLifeLinkAi({ task: 'commerce', messages, temperature: 0.85 });
-    const parsed = parseJsonLoose(raw) || {};
-    const replies = Array.isArray(parsed.messages) && parsed.messages.length ? parsed.messages.slice(0, 3) : [String(raw || '好的亲，我看一下').trim().slice(0, 80)];
-    const deal = Number(parsed.deal) > 0 ? Math.round(Number(parsed.deal) * 100) / 100 : 0;
+    const parsed = parseJsonLoose(raw);
+    let replies = [];
+    if (Array.isArray(parsed?.messages) && parsed.messages.length) {
+        replies = parsed.messages.slice(0, 3);
+    } else {
+        const rawStr = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        const looksJson = /^\s*[{[]/.test(rawStr) || /"(?:messages|deal|leave)"\s*:/.test(rawStr);
+        replies = [(!looksJson && rawStr ? rawStr.slice(0, 80) : '好的，我看一下')];
+    }
+    const deal = Number(parsed?.deal) > 0 ? Math.round(Number(parsed.deal) * 100) / 100 : 0;
     replies.forEach((r, idx) => {
         list.push({ sender: 'peer', text: String(r).trim(), time: tStr, deal: idx === replies.length - 1 ? deal : 0 });
     });
     if (list.length > 60) sh.chats[chatKey] = list.slice(-60);
     saveChatState();
-    return { replies, deal, leave: Boolean(parsed.leave) };
+    return { replies, deal, leave: Boolean(parsed?.leave) };
 }
 
 /**

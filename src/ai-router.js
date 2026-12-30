@@ -120,9 +120,10 @@ async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, im
         : [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), userMsg];
 
     const cacheKey = `${url}::${profile.model}`;
+    const effTimeout = Math.max(15000, Number(timeoutMs) || 120000);
     const doReq = async (budget) => {
         const ctl = new AbortController();
-        const timer = setTimeout(() => ctl.abort(), timeoutMs);
+        const timer = setTimeout(() => ctl.abort(), effTimeout);
         try {
             const res = await fetch(url, {
                 method: 'POST',
@@ -140,6 +141,11 @@ async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, im
             const data = await res.json();
             const choice = data?.choices?.[0];
             return { text: extractMessageText(choice?.message), finish: choice?.finish_reason || '' };
+        } catch (err) {
+            if (err?.name === 'AbortError' || /aborted/i.test(String(err?.message || ''))) {
+                throw new Error(`请求超时（超过 ${Math.round(effTimeout / 1000)} 秒），模型响应较慢，可重试或切换更快的模型`);
+            }
+            throw err;
         } finally {
             clearTimeout(timer);
         }
@@ -200,10 +206,11 @@ export async function runLifeLinkAi({
     imageDataUrl = '',
     temperature = 0.7,
     maxTokens = DEFAULT_MAX_TOKENS,
-    timeoutMs = 60000,
+    timeoutMs = 120000,
 }) {
-    // 默认放开输出上限至 35000，避免推理/思考模型或长回复被截空；如上游上限更低会自动 400 降级适配
+    // 默认放开输出上限至 35000，超时保底 120 秒以适配推理/思考模型
     const safeMaxTokens = Math.max(DEFAULT_MAX_TOKENS, Number(maxTokens) || DEFAULT_MAX_TOKENS);
+    const safeTimeoutMs = Math.max(120000, Number(timeoutMs) || 120000);
     const multimodalMsgs = (!messages && imageDataUrl)
         ? [
             ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
@@ -213,13 +220,13 @@ export async function runLifeLinkAi({
     const ref = resolveModelRefForTask(task);
     if (ref.startsWith('bridge:')) {
         const profileId = ref.slice(7);
-        return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens: safeMaxTokens, timeoutMs, profileId });
+        return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens: safeMaxTokens, timeoutMs: safeTimeoutMs, profileId });
     }
     if (ref.startsWith('local:')) {
         const lid = ref.slice(6);
         const lp = (getSettings().localAiProfiles || []).find((x) => x.id === lid);
         if (!lp) throw new Error('所选独立模型已被删除，请重新指定');
-        return await callLocalOpenAi(lp, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens: safeMaxTokens, timeoutMs });
+        return await callLocalOpenAi(lp, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens: safeMaxTokens, timeoutMs: safeTimeoutMs });
     }
     if (ref === 'st_quiet') {
         return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens: safeMaxTokens });
@@ -228,12 +235,12 @@ export async function runLifeLinkAi({
         const bps = getBridgeAiProfiles();
         const preferred = bps.find((p) => p.provider === 'custom_openai' && p.model) || bps[0];
         if (preferred) {
-            return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens: safeMaxTokens, timeoutMs, profileId: preferred.id });
+            return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens: safeMaxTokens, timeoutMs: safeTimeoutMs, profileId: preferred.id });
         }
     }
     const firstLocal = (getSettings().localAiProfiles || []).find((p) => p.apiUrl && p.model);
     if (firstLocal) {
-        return await callLocalOpenAi(firstLocal, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens: safeMaxTokens, timeoutMs });
+        return await callLocalOpenAi(firstLocal, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens: safeMaxTokens, timeoutMs: safeTimeoutMs });
     }
     return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens: safeMaxTokens });
 }

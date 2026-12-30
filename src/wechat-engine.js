@@ -120,7 +120,28 @@ export async function generateWeChatReply(contact, userAction) {
 
     const parsed = parseJsonLoose(raw);
     if (!parsed || typeof parsed !== 'object') {
-        return { behavior: 'reply', transferDecision: '', affectionDelta: 0, messages: [{ kind: 'text', text: String(raw || '').trim().slice(0, 140) || '……' }] };
+        const rawStr = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        const looksLikeJson = /^\s*[{[]/.test(rawStr) || /"(?:behavior|messages|payForOrderDecision|transferDecision)"\s*:/.test(rawStr);
+        if (looksLikeJson) {
+            const pickField = (re) => (rawStr.match(re)?.[1] || '').trim();
+            const beh = pickField(/"behavior"\s*:\s*"(reply|ignore|block)"/);
+            const td = pickField(/"transferDecision"\s*:\s*"(accept|reject)"/);
+            const pd = pickField(/"payForOrderDecision"\s*:\s*"(pay|refuse)"/);
+            const rescued = [];
+            for (const m of rawStr.matchAll(/"text"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
+                const t = m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim();
+                if (t) rescued.push({ kind: 'text', text: t.slice(0, 140) });
+                if (rescued.length >= 4) break;
+            }
+            return {
+                behavior: beh || 'reply',
+                transferDecision: td,
+                payForOrderDecision: pd,
+                affectionDelta: 0,
+                messages: rescued.length > 0 ? rescued : [{ kind: 'text', text: '嗯。' }],
+            };
+        }
+        return { behavior: 'reply', transferDecision: '', payForOrderDecision: '', affectionDelta: 0, messages: [{ kind: 'text', text: rawStr.slice(0, 140) || '……' }] };
     }
     const msgs = Array.isArray(parsed.messages) ? parsed.messages.filter((m) => m && (m.text || m.kind === 'sticker')).slice(0, 4) : [];
     return {

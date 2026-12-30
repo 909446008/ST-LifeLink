@@ -42,19 +42,98 @@ export function deepClone(obj) {
     try { return structuredClone(obj); } catch { return JSON.parse(JSON.stringify(obj)); }
 }
 
+function extractBalancedJson(str) {
+    let start = -1;
+    let openCh = '';
+    for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (ch === '{' || ch === '[') { start = i; openCh = ch; break; }
+    }
+    if (start < 0) return '';
+    const stack = [openCh === '{' ? '}' : ']'];
+    let inStr = false;
+    let esc = false;
+    for (let i = start + 1; i < str.length; i++) {
+        const ch = str[i];
+        if (inStr) {
+            if (esc) { esc = false; continue; }
+            if (ch === '\\') { esc = true; continue; }
+            if (ch === '"') inStr = false;
+            continue;
+        }
+        if (ch === '"') { inStr = true; continue; }
+        if (ch === '{') stack.push('}');
+        else if (ch === '[') stack.push(']');
+        else if (ch === '}' || ch === ']') {
+            if (stack.length && stack[stack.length - 1] === ch) stack.pop();
+            if (stack.length === 0) return str.slice(start, i + 1);
+        }
+    }
+    return str.slice(start);
+}
+
+function sanitizeJsonText(str) {
+    let out = '';
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (inStr) {
+            if (esc) { out += ch; esc = false; continue; }
+            if (ch === '\\') { out += ch; esc = true; continue; }
+            if (ch === '"') { inStr = false; out += ch; continue; }
+            if (ch === '\n') { out += '\\n'; continue; }
+            if (ch === '\r') { out += '\\r'; continue; }
+            if (ch === '\t') { out += '\\t'; continue; }
+            out += ch;
+        } else {
+            if (ch === '"') inStr = true;
+            out += ch;
+        }
+    }
+    return out.replace(/,\s*([}\]])/g, '$1');
+}
+
+function repairTruncatedJson(str) {
+    const stack = [];
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (inStr) {
+            if (esc) { esc = false; continue; }
+            if (ch === '\\') { esc = true; continue; }
+            if (ch === '"') inStr = false;
+            continue;
+        }
+        if (ch === '"') inStr = true;
+        else if (ch === '{') stack.push('}');
+        else if (ch === '[') stack.push(']');
+        else if ((ch === '}' || ch === ']') && stack.length && stack[stack.length - 1] === ch) stack.pop();
+    }
+    let repaired = str.replace(/,\s*$/, '');
+    if (inStr) repaired += '"';
+    repaired = repaired.replace(/,\s*([}\]])/g, '$1');
+    while (stack.length) repaired += stack.pop();
+    return repaired;
+}
+
 export function parseJsonLoose(raw) {
-    const cleaned = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const cleaned = String(raw || '')
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/<think>[\s\S]*$/gi, '')
+        .trim();
     if (!cleaned) return null;
     const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const body = fenced ? fenced[1].trim() : cleaned;
-    try { return JSON.parse(body); } catch { /* fallthrough */ }
-    const objMatch = body.match(/\{[\s\S]*\}/);
-    if (objMatch) {
-        try { return JSON.parse(objMatch[0]); } catch { /* fallthrough */ }
-    }
-    const arrMatch = body.match(/\[[\s\S]*\]/);
-    if (arrMatch) {
-        try { return JSON.parse(arrMatch[0]); } catch { /* fallthrough */ }
+    const body = (fenced ? fenced[1] : cleaned).trim();
+    const candidates = [body];
+    const balanced = extractBalancedJson(body);
+    if (balanced && balanced !== body) candidates.push(balanced);
+    for (const c of candidates) {
+        try { return JSON.parse(c); } catch { /* next */ }
+        const san = sanitizeJsonText(c);
+        try { return JSON.parse(san); } catch { /* next */ }
+        try { return JSON.parse(repairTruncatedJson(san)); } catch { /* next */ }
     }
     return null;
 }
