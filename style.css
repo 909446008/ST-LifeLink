@@ -386,3 +386,23 @@
     #ll-overlay { padding: 0; }
     .ll-mode-phone .ll-shell { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; border: none; }
 }
+
+/* 微信语音条与气泡朗读小按钮 */
+.ll-msg-bbl-wrap { display: inline-flex; align-items: flex-end; gap: 5px; max-width: 100%; }
+.ll-msg-row.is-me .ll-msg-bbl-wrap { flex-direction: row-reverse; }
+.ll-msg-spk {
+    border: none; background: transparent; color: var(--ll-muted); opacity: 0.45;
+    cursor: pointer; font-size: 12px; padding: 2px; line-height: 1; flex: 0 0 auto;
+}
+.ll-msg-spk:hover, .ll-msg-spk.is-playing { opacity: 1; }
+.ll-msg-voice-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.ll-msg-row.is-me .ll-msg-voice-wrap { align-items: flex-end; }
+.ll-msg-voice {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 14px;
+    min-width: 132px; padding: 8px 13px; border-radius: 12px;
+    border: 1px solid var(--ll-border-soft); background: var(--ll-peer-bg); color: var(--ll-peer-fg);
+    font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.ll-msg-voice.is-playing { border-color: var(--ll-acc); box-shadow: 0 0 0 2px var(--ll-acc-soft); }
+.ll-voice-st { font-size: 11px; font-weight: 400; color: var(--ll-muted); }
+.ll-voice-txt { font-size: 12px; color: var(--ll-fg); background: var(--ll-sub); padding: 6px 9px; border-radius: 8px; max-width: 240px; line-height: 1.5; }

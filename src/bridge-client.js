@@ -84,3 +84,35 @@ export function getBridgeThemeMode() {
     if (typeof document !== 'undefined' && document.documentElement.classList.contains('stbs-ui-theme-light')) return 'light';
     return 'dark';
 }
+
+export function speakViaTts({ name = '', gender = 'unknown', text = '', onStart = null, onEnd = null } = {}) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const b = getBubbleBridge();
+    if (b?.tts && typeof b.tts.speak === 'function') {
+        b.tts.speak({ name, gender, text: clean, onStart, onEnd });
+        return true;
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.lang = 'zh-CN';
+        if (typeof onStart === 'function') onStart();
+        u.onend = () => { if (typeof onEnd === 'function') onEnd(); };
+        u.onerror = () => { if (typeof onEnd === 'function') onEnd(); };
+        window.speechSynthesis.speak(u);
+        return true;
+    }
+    return false;
+}
+
+export function stopTtsPlayback() {
+    const b = getBubbleBridge();
+    if (b?.tts && typeof b.tts.stop === 'function') {
+        b.tts.stop();
+        return;
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
+    }
+}

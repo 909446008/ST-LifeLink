@@ -12,7 +12,7 @@ import {
     recordPendingStoryEvent,
     upsertContact,
 } from './storage.js';
-import { getBridgeCharacterAvatars } from './bridge-client.js';
+import { getBridgeCharacterAvatars, speakViaTts, stopTtsPlayback } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { generateWeChatReply, generateMomentPost, generateMomentComment } from './wechat-engine.js';
@@ -60,7 +60,7 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
             const row = document.createElement('button');
             row.type = 'button';
             row.className = `ll-wc-peer ${selected?.norm === c.norm && view === 'chats' ? 'active' : ''}`;
-            const preview = !last ? (c.relation || '点击发消息') : (last.kind === 'sticker' ? '[表情包]' : (last.kind === 'image' ? '[图片]' : (last.kind === 'file' ? '[文件]' : (last.kind === 'transfer' ? '[转账]' : (last.kind === 'recalled' ? '撤回了一条消息' : last.text)))));
+            const preview = !last ? (c.relation || '点击发消息') : (last.kind === 'sticker' ? '[表情包]' : (last.kind === 'voice' ? '[语音]' : (last.kind === 'image' ? '[图片]' : (last.kind === 'file' ? '[文件]' : (last.kind === 'transfer' ? '[转账]' : (last.kind === 'recalled' ? '撤回了一条消息' : last.text))))));
             row.innerHTML = `
                 <span class="ll-av"></span>
                 <span class="ll-wc-pmeta">
@@ -153,13 +153,54 @@ function renderChatPane(mainEl, { contact, userName, rerender, notify }) {
         } else if (m.kind === 'file') {
             box.className = 'll-msg-file';
             box.innerHTML = `<div class="ll-file-name">📄 ${escapeHtml(m.file?.name || '文件')}</div><div class="ll-file-meta">${escapeHtml(formatFileSize(m.file?.size || 0))}${m.file?.readable ? ' · 已读取正文' : ''}${m.text ? ` · ${escapeHtml(m.text)}` : ''}</div>`;
+        } else if (m.kind === 'voice') {
+            const sec = Math.max(2, Math.min(60, Math.round(String(m.text || '').length / 3.8)));
+            box.className = 'll-msg-voice-wrap';
+            box.innerHTML = `<button type="button" class="ll-msg-voice"><span>${sec}" )))</span><span class="ll-voice-st">点击播放</span></button><button type="button" class="ll-link-btn ll-voice-tr">转文字</button><div class="ll-voice-txt" style="display:none;">${escapeHtml(m.text)}</div>`;
+            const vbtn = box.querySelector('.ll-msg-voice');
+            const vst = box.querySelector('.ll-voice-st');
+            vbtn.onclick = () => {
+                if (vbtn.classList.contains('is-playing')) { stopTtsPlayback(); vbtn.classList.remove('is-playing'); vst.textContent = '点击播放'; return; }
+                speakViaTts({
+                    name: m.sender === 'user' ? userName : contact.name,
+                    gender: m.sender === 'user' ? 'unknown' : (contact.gender || 'unknown'),
+                    text: m.text,
+                    onStart: () => { vbtn.classList.add('is-playing'); vst.textContent = '播放中…'; },
+                    onEnd: () => { vbtn.classList.remove('is-playing'); vst.textContent = '点击播放'; },
+                });
+            };
+            box.querySelector('.ll-voice-tr').onclick = (e) => {
+                const tx = box.querySelector('.ll-voice-txt');
+                const show = tx.style.display === 'none';
+                tx.style.display = show ? 'block' : 'none';
+                e.currentTarget.textContent = show ? '收起文字' : '转文字';
+            };
         } else if (m.kind === 'transfer') {
             box.className = `ll-msg-tx is-${m.transferStatus || 'pending'}`;
             box.innerHTML = `<div class="ll-tx-amt">${escapeHtml(formatMoney(m.amount, st.wallet.currency))}</div><div class="ll-tx-note">${escapeHtml(m.text || '微信转账')} · ${m.transferStatus === 'accepted' ? '已收款' : (m.transferStatus === 'rejected' ? '已退回' : '待确认')}</div>`;
         } else {
-            box.className = 'll-msg-bbl';
-            box.textContent = m.text;
-            applyBubbleSkinToMessage(box, m.sender === 'user' ? userName : contact.name, m.sender === 'user');
+            box.className = 'll-msg-bbl-wrap';
+            const bbl = document.createElement('div');
+            bbl.className = 'll-msg-bbl';
+            bbl.textContent = m.text;
+            applyBubbleSkinToMessage(bbl, m.sender === 'user' ? userName : contact.name, m.sender === 'user');
+            const spk = document.createElement('button');
+            spk.type = 'button';
+            spk.className = 'll-msg-spk';
+            spk.title = '朗读';
+            spk.textContent = '🔊';
+            spk.onclick = () => {
+                if (spk.classList.contains('is-playing')) { stopTtsPlayback(); spk.classList.remove('is-playing'); return; }
+                speakViaTts({
+                    name: m.sender === 'user' ? userName : contact.name,
+                    gender: m.sender === 'user' ? 'unknown' : (contact.gender || 'unknown'),
+                    text: m.text,
+                    onStart: () => spk.classList.add('is-playing'),
+                    onEnd: () => spk.classList.remove('is-playing'),
+                });
+            };
+            box.appendChild(bbl);
+            box.appendChild(spk);
         }
         feed.appendChild(row);
     });
@@ -206,6 +247,9 @@ function renderChatPane(mainEl, { contact, userName, rerender, notify }) {
                         sticker: { ref: hit?.ref || peerAvRef, originCharacter: contact.name, mood: item.mood || hit?.moodName || '日常', caption: item.caption || item.mood || '' },
                     });
                     summaryLines.push(`[表情:${item.caption || item.mood}]`);
+                } else if (item.kind === 'voice') {
+                    appendChatMessage(contact.norm, { sender: 'npc', kind: 'voice', text: item.text });
+                    summaryLines.push(`[语音:${item.text}]`);
                 } else {
                     const sent = appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: item.text });
                     summaryLines.push(item.text);

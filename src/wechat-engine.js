@@ -72,6 +72,7 @@ export async function generateWeChatReply(contact, userAction) {
         }
         if (m.kind === 'image') return `${who}：[发送了一张图片${m.text ? `：${m.text}` : ''}]`;
         if (m.kind === 'file') return `${who}：[发送了文件：${m.file?.name || m.text || '附件'}]`;
+        if (m.kind === 'voice') return `${who}：[语音条] ${m.text}`;
         if (m.kind === 'recalled') return `${who}：[已撤回一条消息]`;
         return `${who}：${m.text}`;
     }).join('\n');
@@ -103,9 +104,9 @@ export async function generateWeChatReply(contact, userAction) {
         '1. 严禁客服腔、翻译腔或长篇小作文！真实微信聊天应短句拆成 1~4 条气泡连发。',
         '2. 结合好感与最近正楼剧情决定态度：冷战/极度生气时可选择 ignore（已读不回）或 block（拉黑）；正常回复用 reply。',
         '3. 如果角色口是心非或突然发了一句太露骨/害羞的话，可给其中一条加上 recall: true 并写 recallReplace（撤回后改口补发的词）。',
-        availableMoods.length > 0 ? `4. 你拥有自己的情绪表情包（可选情绪：${availableMoods.join('、')}），兴致到位时可发一条 kind:"sticker" 并填 mood 与 caption。` : '4. 仅在自然场景下输出 text 或 transfer。',
+        availableMoods.length > 0 ? `4. 你拥有自己的情绪表情包（可选情绪：${availableMoods.join('、')}），兴致到位时可发一条 kind:"sticker" 并填 mood 与 caption；情绪饱满或不方便打字时也可发真实语音条 kind:"voice"（text 填语音正文）。` : '4. 情绪饱满或不方便打字时可发真实语音条 kind:"voice"（text 填语音正文）。',
         '严格输出单个 JSON 对象：',
-        '{"behavior":"reply|ignore|block","transferDecision":"accept|reject|","affectionDelta":0,"messages":[{"kind":"text|sticker","text":"消息正文","mood":"","caption":"","recall":false,"recallReplace":""}]}',
+        '{"behavior":"reply|ignore|block","transferDecision":"accept|reject|","affectionDelta":0,"messages":[{"kind":"text|voice|sticker","text":"消息或语音正文","mood":"","caption":"","recall":false,"recallReplace":""}]}',
     ].join('\n');
 
     const userPrompt = [
