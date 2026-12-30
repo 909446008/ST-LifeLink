@@ -125,8 +125,9 @@ export function syncFromMvuToLifeLink(chatId = '') {
     if (paths.money) {
         const raw = getByPath(root, paths.money);
         const num = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/[^\d.-]/g, ''));
-        if (Number.isFinite(num) && num !== st.wallet.balance) {
+        if (Number.isFinite(num) && (num !== st.wallet.balance || !st.wallet.initialized)) {
             st.wallet.balance = num;
+            st.wallet.initialized = true;
             changes++;
         }
     }

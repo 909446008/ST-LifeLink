@@ -4,7 +4,7 @@
 
 import { escapeHtml, getSTContext, uid } from './utils.js';
 import { getSettings } from './settings.js';
-import { getChatState, saveChatState, recordPendingStoryEvent } from './storage.js';
+import { getChatState, saveChatState, recordPendingStoryEvent, registerSessionResetHook } from './storage.js';
 import { getBridgeCharacterAvatars, speakViaTts, stopTtsPlayback } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateQqGroupReplies } from './community-engine.js';
@@ -16,6 +16,7 @@ import { svgIcon } from './ui-icons.js';
 import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 
 let qqTab = 'group';
+registerSessionResetHook(() => { qqTab = 'group'; });
 
 export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
     const st = getChatState();
@@ -128,12 +129,17 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
             }
             feed.appendChild(row);
         });
+        const lastQ = grp.messages[grp.messages.length - 1];
+        if (lastQ && !lastQ.isSys && lastQ.author !== userName) {
+            const rr = document.createElement('div');
+            rr.className = 'll-reroll-row';
+            rr.innerHTML = '<button type="button" class="ll-link-btn" id="ll-qq-reroll">重生成这轮群聊</button>';
+            feed.appendChild(rr);
+        }
         feed.scrollTop = feed.scrollHeight;
     }
 
-    const pushAndReply = async (msgObj, summaryText) => {
-        grp.messages.push({ id: uid('qm'), author: userName, time: st.worldTime.time, ...msgObj });
-        saveChatState(); rerender();
+    const runGroupReply = async (summaryText) => {
         try {
             const reps = await generateQqGroupReplies(grp, summaryText);
             for (const r of reps) {
@@ -146,6 +152,27 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
                 syncPromptInjectionToST();
             }
         } catch (err) { notify(`群聊回复失败：${err.message}`, 'error'); }
+    };
+
+    const qqRr = feed.querySelector('#ll-qq-reroll');
+    if (qqRr) {
+        qqRr.onclick = () => {
+            while (grp.messages.length > 0) {
+                const tail = grp.messages[grp.messages.length - 1];
+                if (tail.isSys || tail.author === userName) break;
+                grp.messages.pop();
+            }
+            const prevMe = [...grp.messages].reverse().find((x) => !x.isSys && x.author === userName);
+            saveChatState();
+            rerender();
+            runGroupReply(prevMe?.text || '继续聊聊');
+        };
+    }
+
+    const pushAndReply = async (msgObj, summaryText) => {
+        grp.messages.push({ id: uid('qm'), author: userName, time: st.worldTime.time, ...msgObj });
+        saveChatState(); rerender();
+        await runGroupReply(summaryText);
     };
 
     mountChatComposer(body.querySelector('#ll-qq-composer'), {

@@ -4,9 +4,11 @@
 
 import { escapeHtml, formatWorldClock, formatMoney, isMobileViewport, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
-import { getChatState, syncContactsFromBubbleBridge } from './storage.js';
+import { getChatState, syncContactsFromBubbleBridge, registerSessionResetHook } from './storage.js';
 import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
 import { svgIcon } from './ui-icons.js';
+import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
+import { setDanmakuJumpHandler, emitDanmakuNotice } from './ui-danmaku.js';
 import { renderWeChatApp } from './ui-wechat.js';
 import { renderQqApp } from './ui-qq.js';
 import { renderTiebaApp } from './ui-tieba.js';
@@ -48,7 +50,16 @@ let shellDragApi = null;
 let activeApp = ''; // '' 表示在 iOS / iPadOS 主屏幕桌面
 let wechatSubView = 'chats';
 let activePeerNorm = '';
+let desktopQuestOpen = false;
 let bannerTimer = null;
+
+registerSessionResetHook(() => {
+    activeApp = '';
+    wechatSubView = 'chats';
+    activePeerNorm = '';
+    desktopQuestOpen = false;
+    resetTabletMultitask();
+});
 
 function getEffectiveShellMode() {
     if (isMobileViewport()) return 'phone';
@@ -88,8 +99,13 @@ export function showToastNotice(msg, level = 'info') {
     showPhoneBanner({ title: 'LifeLink', body: msg, app: activeApp || 'wechat' });
 }
 
-export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '' }) {
-    if (!getSettings().enableNotifications || typeof document === 'undefined') return;
+export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '', subView = '' }) {
+    if (typeof document === 'undefined') return;
+    if (emitDanmakuNotice({ app, title, body, peerNorm, subView })) {
+        updateFabBadge();
+        return;
+    }
+    if (!getSettings().enableNotifications) return;
     let bar = document.getElementById('ll-banner');
     if (!bar) { bar = document.createElement('div'); bar.id = 'll-banner'; document.body.appendChild(bar); }
     bar.className = 'll-banner';
@@ -97,8 +113,7 @@ export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '' }) 
     bar.innerHTML = `<div class="ll-banner-t">${escapeHtml(title)}</div><div class="ll-banner-b">${escapeHtml(body)}</div>`;
     bar.onclick = () => {
         bar.classList.remove('is-show');
-        if (peerNorm) activePeerNorm = peerNorm;
-        openLifeLinkShell(app || 'wechat');
+        openLifeLinkShell({ app: app || 'wechat', peerNorm, subView });
     };
     requestAnimationFrame(() => bar.classList.add('is-show'));
     if (bannerTimer) clearTimeout(bannerTimer);
@@ -195,6 +210,13 @@ export function renderShellContent() {
     if (manBtn) manBtn.innerHTML = svgIcon(effTheme === 'light' ? 'sun' : 'moon', 13);
     const tileBtn = overlayEl.querySelector('#ll-tile-btn');
     if (tileBtn) tileBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
+    const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
+    if (qBtn) {
+        const qCount = (st.quests || []).filter((q) => q.status === 'active').length;
+        qBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
+        qBtn.classList.toggle('active', desktopQuestOpen);
+        qBtn.textContent = qCount > 0 ? `委托 ${qCount}` : '委托';
+    }
     const island = overlayEl.querySelector('#ll-island');
     if (island) island.style.display = mode === 'phone' ? 'inline-flex' : 'none';
 
@@ -221,15 +243,22 @@ export function renderShellContent() {
             stage.innerHTML = `
                 <div class="ll-mac-desktop-empty">
                     <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
-                    <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')} · 余额 ${escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency))}</div>
-                    <div class="ll-wid-sub">点击下方 Dock 图标可同时打开多个应用窗口</div>
+                    <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')} · 余额 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</div>
+                    <div class="ll-mac-empty-qw">${buildQuestWidgetHtml(st, 'desktop')}</div>
                 </div>
             `;
+            bindQuestWidgetEvents(stage, { rerender: () => renderShellContent(), notify: showToastNotice });
+        } else if (desktopQuestOpen) {
+            const pop = document.createElement('div');
+            pop.className = 'll-mac-qpop';
+            pop.innerHTML = buildQuestWidgetHtml(st, 'desktop');
+            stage.appendChild(pop);
+            bindQuestWidgetEvents(pop, { rerender: () => renderShellContent(), notify: showToastNotice });
         }
     } else if (!activeApp) {
         homeBar.style.display = 'none';
         if (mode === 'tablet') {
-            renderTabletHome(stage, dock, { st, apps: APPS, unread, appIconHtml, openApp });
+            renderTabletHome(stage, dock, { st, apps: APPS, unread, appIconHtml, openApp, rerender: () => renderShellContent(), notify: showToastNotice });
         } else {
             dock.style.display = 'flex';
             const dockApps = APPS.filter((a) => a.dock);
@@ -241,12 +270,14 @@ export function renderShellContent() {
                         <div class="ll-widget-card">
                             <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
                             <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
-                            <div class="ll-wid-row"><span>零钱 ${escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency))}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
+                            <div class="ll-wid-row"><span>零钱 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
                         </div>
+                        ${buildQuestWidgetHtml(st, 'phone')}
                     </div>
                     <div class="ll-hs-grid">${gridApps.map((a) => appIconHtml(a, unread, false)).join('')}</div>
                 </div>
             `;
+            bindQuestWidgetEvents(stage, { rerender: () => renderShellContent(), notify: showToastNotice });
         }
     } else if (mode === 'tablet') {
         homeBar.style.display = 'none';
@@ -287,11 +318,17 @@ export function renderShellContent() {
     updateFabBadge();
 }
 
-export function openLifeLinkShell(initialApp = '') {
+export function openLifeLinkShell(target = '') {
     syncContactsFromBubbleBridge();
-    if (initialApp) {
-        if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(APPS.find((a) => a.id === initialApp) || APPS[0]);
-        else activeApp = initialApp;
+    const opts = typeof target === 'string' ? { app: target } : (target || {});
+    if (opts.peerNorm) activePeerNorm = opts.peerNorm;
+    if (opts.subView) wechatSubView = opts.subView;
+    if (opts.app) {
+        if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(APPS.find((a) => a.id === opts.app) || APPS[0]);
+        else activeApp = opts.app;
+    } else if (target && typeof target === 'object' && opts.app === '') {
+        if (getEffectiveShellMode() === 'desktop') desktopQuestOpen = true;
+        else activeApp = '';
     }
     if (overlayEl) { renderShellContent(); return; }
 
@@ -312,6 +349,7 @@ export function openLifeLinkShell(initialApp = '') {
                         <button type="button" data-m="tablet">平板</button>
                         <button type="button" data-m="desktop">电脑</button>
                     </div>
+                    <button type="button" class="ll-tbtn" id="ll-mac-qbtn" title="委托任务" style="display:none;">委托</button>
                     <button type="button" class="ll-tbtn" id="ll-tile-btn" title="平铺所有窗口" style="display:none;align-items:center;gap:3px;">${svgIcon('tile', 13)}</button>
                     <button type="button" class="ll-tbtn" id="ll-t-auto" title="自动日夜">自动</button>
                     <button type="button" class="ll-tbtn" id="ll-t-man" title="切换浅色/深色"></button>
@@ -362,6 +400,10 @@ export function openLifeLinkShell(initialApp = '') {
         const next = getEffectiveThemeMode() === 'dark' ? 'light' : 'dark';
         s.themeMode = next; s.themeManual = next;
         saveSettings(); renderShellContent();
+    };
+    overlayEl.querySelector('#ll-mac-qbtn').onclick = () => {
+        desktopQuestOpen = !desktopQuestOpen;
+        renderShellContent();
     };
     overlayEl.querySelector('#ll-tile-btn').onclick = () => {
         const stage = overlayEl?.querySelector('#ll-stage');
@@ -423,5 +465,6 @@ export function mountLifeLinkFab() {
         if (moved) { e.preventDefault(); return; }
         openLifeLinkShell();
     });
+    setDanmakuJumpHandler((target) => openLifeLinkShell(target));
     updateFabBadge();
 }

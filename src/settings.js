@@ -12,6 +12,8 @@ export const LIFELINK_TASKS = [
     { id: 'wechatChat', label: '微信 / QQ 聊天回复', tier: 'main' },
     { id: 'moments', label: '朋友圈与 QQ 空间', tier: 'main' },
     { id: 'community', label: '贴吧热帖与抖音直播', tier: 'main' },
+    { id: 'questGen', label: '随机委托与资产推演', tier: 'lite' },
+    { id: 'proactivePush', label: 'AI 主动生态事件', tier: 'main' },
     { id: 'storyScan', label: '正楼增量回流扫描', tier: 'lite' },
     { id: 'storyDigest', label: '正楼记忆摘要压缩', tier: 'lite' },
     { id: 'itemAppraise', label: '背包物品参考估价', tier: 'lite' },
@@ -61,6 +63,40 @@ export function createDefaultSettings() {
         sttModel: 'whisper-large-v3-turbo',
         // 直播弹幕语音播报开关
         liveDanmakuTts: true,
+        // 主动生态调度中枢（全开/全关、三档驱动、全局/分应用档位、可选可配防烧钱保险丝）
+        proactive: {
+            enabled: false,
+            driveMode: 'story', // manual | story | timed
+            scheduleMode: 'unified', // unified | per_app
+            globalIntervalMin: 5,
+            apps: {
+                wechat: { mode: 'follow', intervalMin: 5 },
+                quest: { mode: 'follow', intervalMin: 10 },
+                moments: { mode: 'follow', intervalMin: 10 },
+                community: { mode: 'follow', intervalMin: 15 },
+                commerce: { mode: 'follow', intervalMin: 10 },
+            },
+            guards: {
+                pauseWhenHidden: true,
+                idleSleepEnabled: true,
+                idleSleepMinutes: 15,
+                unreadCapEnabled: true,
+                unreadCapCount: 3,
+            },
+        },
+        // 三端悬浮轻弹幕 / 通知流播报
+        danmaku: {
+            enabled: true,
+            style: 'toast', // toast（磨砂胶囊）| barrage（飘屏弹幕）
+            apps: {
+                wechat: true,
+                qq: true,
+                quest: true,
+                tieba: true,
+                douyin: true,
+                commerce: true,
+            },
+        },
         // MVU / 状态栏同步
         mvuAutoDetect: true,
         mvuAllowDirectWrite: false, // 默认安全软回写；开启后仅写用户确认过的绑定路径
@@ -100,6 +136,20 @@ export function getSettings() {
     if (!root.taskModelRefs || typeof root.taskModelRefs !== 'object') root.taskModelRefs = {};
     if (!Array.isArray(root.localAiProfiles)) root.localAiProfiles = [];
     if (!root.chatsByKey || typeof root.chatsByKey !== 'object') root.chatsByKey = {};
+    if (!root.proactive || typeof root.proactive !== 'object') root.proactive = deepClone(defs.proactive);
+    if (!root.proactive.apps || typeof root.proactive.apps !== 'object') root.proactive.apps = deepClone(defs.proactive.apps);
+    for (const k of Object.keys(defs.proactive.apps)) {
+        if (!root.proactive.apps[k]) root.proactive.apps[k] = deepClone(defs.proactive.apps[k]);
+    }
+    if (!root.proactive.guards || typeof root.proactive.guards !== 'object') root.proactive.guards = deepClone(defs.proactive.guards);
+    for (const [gk, gv] of Object.entries(defs.proactive.guards)) {
+        if (root.proactive.guards[gk] === undefined) root.proactive.guards[gk] = gv;
+    }
+    if (!root.danmaku || typeof root.danmaku !== 'object') root.danmaku = deepClone(defs.danmaku);
+    if (!root.danmaku.apps || typeof root.danmaku.apps !== 'object') root.danmaku.apps = deepClone(defs.danmaku.apps);
+    for (const [dk, dv] of Object.entries(defs.danmaku.apps)) {
+        if (root.danmaku.apps[dk] === undefined) root.danmaku.apps[dk] = dv;
+    }
     return root;
 }
 

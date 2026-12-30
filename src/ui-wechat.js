@@ -4,7 +4,7 @@
 
 import { escapeHtml, normalizeName, formatMoney, getSTContext, uid, isMobileViewport, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
-import { getChatState, saveChatState, appendChatMessage, adjustWallet, recordPendingStoryEvent, upsertContact } from './storage.js';
+import { getChatState, saveChatState, appendChatMessage, adjustWallet, recordPendingStoryEvent, upsertContact, registerSessionResetHook } from './storage.js';
 import { getBridgeCharacterAvatars, speakViaTts, stopTtsPlayback } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
@@ -17,6 +17,7 @@ import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
 
 let mobileChatOpen = false;
+registerSessionResetHook(() => { mobileChatOpen = false; });
 
 function isPhoneLayout(root) {
     if (isMobileViewport()) return true;
@@ -177,6 +178,13 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
         }
         feed.appendChild(row);
     });
+    const lastMsg = msgs[msgs.length - 1];
+    if (lastMsg && lastMsg.sender === 'npc') {
+        const rrRow = document.createElement('div');
+        rrRow.className = 'll-reroll-row';
+        rrRow.innerHTML = '<button type="button" class="ll-link-btn" id="ll-wc-reroll">重生成这轮回复</button>';
+        feed.appendChild(rrRow);
+    }
     feed.scrollTop = feed.scrollHeight;
 
     const triggerReply = async (userAction) => {
@@ -217,6 +225,22 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
             syncPromptInjectionToST();
         } catch (err) { notify(`回复失败：${err.message}`, 'error'); rerender(); }
     };
+
+    const rerollBtn = feed.querySelector('#ll-wc-reroll');
+    if (rerollBtn) {
+        rerollBtn.onclick = () => {
+            const list = st.chats[contact.norm] || [];
+            while (list.length > 0 && list[list.length - 1].sender === 'npc') list.pop();
+            const prevUser = [...list].reverse().find((x) => x.sender === 'user');
+            saveChatState();
+            rerender();
+            triggerReply({
+                kind: 'text',
+                text: prevUser?.text || '继续刚才的话题',
+                summary: prevUser?.text || '重新回应',
+            });
+        };
+    }
 
     const openTransfer = async () => {
         const res = await openFormDialog({

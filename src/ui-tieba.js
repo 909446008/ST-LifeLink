@@ -4,7 +4,7 @@
 
 import { escapeHtml, getSTContext, uid } from './utils.js';
 import { getSettings } from './settings.js';
-import { getChatState, saveChatState, recordPendingStoryEvent } from './storage.js';
+import { getChatState, saveChatState, recordPendingStoryEvent, registerSessionResetHook } from './storage.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateTiebaFeed, generateTiebaReplies } from './community-engine.js';
 import { openFormDialog, openImageLightbox } from './ui-dialog.js';
@@ -13,6 +13,7 @@ import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 
 let activePostId = '';
 let onlyAuthor = false;
+registerSessionResetHook(() => { activePostId = ''; onlyAuthor = false; });
 
 function mountPostPhoto(box, post, rerender, notify) {
     if (!box) return;

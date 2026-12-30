@@ -73,13 +73,18 @@ export function buildStoryInjectionBlock(chatId = '') {
     const unsynced = (st.pendingEvents || []).filter((e) => !e.synced);
     if (unsynced.length === 0) return '';
 
-    const lines = unsynced.slice(-12).map((e) => `- ${e.summary}`);
+    const coreList = unsynced.filter((e) => e.tier !== 'ambient').slice(-10);
+    const ambientList = unsynced.filter((e) => e.tier === 'ambient').slice(-6);
     const mvuHints = unsynced.map((e) => e.mvuHint).filter(Boolean);
-    const blocks = [
-        '<lifelink_phone_sync>',
-        '以下为用户在正楼间隙通过个人手机刚发生的真实事件，下一楼叙事与角色应自然知晓并衔接（勿生硬复述系统格式）：',
-        ...lines,
-    ];
+    const blocks = ['<lifelink_phone_sync>'];
+    if (coreList.length > 0) {
+        blocks.push('【用户手机核心经历（下一楼叙事与在场角色应自然衔接，勿复述系统格式）】');
+        coreList.forEach((e) => blocks.push(`- ${e.summary}`));
+    }
+    if (ambientList.length > 0) {
+        blocks.push('【用户手机近期见闻（作为用户已知背景，仅在对话自然提及时呼应，禁止生硬播报）】');
+        ambientList.forEach((e) => blocks.push(`- ${e.summary}`));
+    }
     if (mvuHints.length > 0) {
         blocks.push('状态栏/MVU同步要求（请按你原有的状态栏或变量更新规则同步以下变动）：');
         mvuHints.slice(-6).forEach((h) => blocks.push(`- ${h}`));

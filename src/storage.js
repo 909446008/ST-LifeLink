@@ -19,10 +19,13 @@ export function createEmptyChatState() {
         worldTime: { date: '2025-05-01', weekday: '周四', time: '09:30', dayCount: 1 },
         wallet: {
             currency: s.defaultCurrency || '¥',
-            balance: 1000,
+            balance: 0,
+            initialized: false,
+            originNote: '',
             ledger: [], // { id, delta, balanceAfter, reason, peer, time, source }
         },
         backpack: [], // { id, name, qty, desc, estimatedPrice, customPrice, source, acquiredAt, status }
+        quests: [], // { id, title, desc, targetApp, rewardType, rewardMoney, rewardItem, rewardAffectionPeer, rewardAffectionDelta, status, createdAt }
         contacts: [], // { id, name, norm, alias, gender, relation, affection, status('friend'|'pending'|'blocked'|'discovered'), note, avatarRef, moodAvatars, updatedAt }
         chats: {}, // norm -> [{ id, sender('user'|'npc'|'system'), kind('text'|'sticker'|'transfer'|'recalled'), text, originalText, sticker, amount, transferStatus, time, unread }]
         moments: [], // { id, author, norm, text, mood, time, likes:[], comments:[{ author, text }] }
@@ -71,6 +74,9 @@ export function getChatState(chatId = '') {
         pruneOldChats(s.chatsByKey);
     }
     const st = s.chatsByKey[id];
+    if (!st.wallet || typeof st.wallet !== 'object') st.wallet = { currency: s.defaultCurrency || '¥', balance: 0, initialized: false, originNote: '', ledger: [] };
+    if (st.wallet.initialized === undefined) st.wallet.initialized = (Number(st.wallet.balance) > 0 || (st.wallet.ledger || []).length > 0);
+    if (!Array.isArray(st.quests)) st.quests = [];
     if (!Array.isArray(st.qqGroups)) st.qqGroups = [{ id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] }];
     if (!Array.isArray(st.qzone)) st.qzone = [];
     if (!st.tieba || typeof st.tieba !== 'object') st.tieba = { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] };
@@ -170,6 +176,7 @@ export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chat
     const next = Math.round((Number(st.wallet.balance || 0) + d) * 100) / 100;
     if (d < 0 && next < 0) return { ok: false, error: '零钱余额不足' };
     st.wallet.balance = next;
+    st.wallet.initialized = true;
     st.wallet.ledger.unshift({
         id: uid('tx'),
         delta: d,
@@ -239,13 +246,29 @@ export function saveStickerToCollection(sticker = {}, chatId = '') {
     return entry;
 }
 
-export function recordPendingStoryEvent(summary, { type = 'general', mvuHint = '', chatId = '' } = {}) {
+export function recordPendingStoryEvent(summary, { type = 'general', tier = 'core', mvuHint = '', chatId = '' } = {}) {
     const st = getChatState(chatId);
     const clean = String(summary || '').trim();
     if (!clean) return null;
-    const ev = { id: uid('ev'), type, summary: clean, mvuHint: String(mvuHint || '').trim(), createdAt: Date.now(), synced: false };
+    const ev = {
+        id: uid('ev'),
+        type,
+        tier: tier === 'ambient' ? 'ambient' : 'core',
+        summary: clean,
+        mvuHint: String(mvuHint || '').trim(),
+        createdAt: Date.now(),
+        synced: false,
+    };
     st.pendingEvents.push(ev);
     if (st.pendingEvents.length > 60) st.pendingEvents = st.pendingEvents.slice(-60);
     saveChatState();
     return ev;
+}
+
+const sessionResetHooks = new Set();
+export function registerSessionResetHook(fn) {
+    if (typeof fn === 'function') sessionResetHooks.add(fn);
+}
+export function triggerSessionResetHooks() {
+    sessionResetHooks.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
 }

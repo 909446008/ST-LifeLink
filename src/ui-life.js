@@ -3,12 +3,14 @@
  */
 
 import { escapeHtml, formatMoney, advanceDateString, uid, bindSoftConfirm } from './utils.js';
-import { getChatState, saveChatState, adjustWallet, upsertBackpackItem, recordPendingStoryEvent } from './storage.js';
+import { getChatState, saveChatState, adjustWallet, upsertBackpackItem, recordPendingStoryEvent, registerSessionResetHook } from './storage.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { openFormDialog } from './ui-dialog.js';
+import { rollInitialWalletBalance } from './life-engine.js';
 
 let selectedCalDate = '';
+registerSessionResetHook(() => { selectedCalDate = ''; });
 
 function buildMonthGridHtml(worldDateStr, events, pickedDate) {
     const m = String(worldDateStr || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
@@ -130,11 +132,19 @@ export function renderBagWalletApp(root, { rerender, notify }) {
     const st = getChatState();
     const cur = st.wallet.currency || '¥';
     const owned = st.backpack.filter((x) => x.status !== 'sold' && x.qty > 0);
+    const isInit = Boolean(st.wallet.initialized);
     root.innerHTML = `
         <div class="ll-pane">
             <div class="ll-wallet-hero">
-                <div><small>零钱余额</small><div class="ll-wallet-num">${escapeHtml(formatMoney(st.wallet.balance, cur))}</div></div>
-                <div style="display:flex; gap:6px;"><button type="button" class="ll-btn-xs" id="ll-wl-cur">币种</button><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-wl-adj">记账</button></div>
+                <div>
+                    <small>零钱余额${st.wallet.originNote ? ` · ${escapeHtml(st.wallet.originNote)}` : ''}</small>
+                    <div class="ll-wallet-num">${isInit ? escapeHtml(formatMoney(st.wallet.balance, cur)) : '未推演'}</div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                    <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-wl-roll">${isInit ? '重摇余额' : 'AI 推演'}</button>
+                    <button type="button" class="ll-btn-xs" id="ll-wl-cur">币种</button>
+                    <button type="button" class="ll-btn-xs" id="ll-wl-adj">记账</button>
+                </div>
             </div>
             <div class="ll-pane-head" style="margin-top:4px;"><b>背包物品 (${owned.length})</b><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-bag-add">入包</button></div>
             <div class="ll-list" id="ll-bag-list"></div>
@@ -142,6 +152,20 @@ export function renderBagWalletApp(root, { rerender, notify }) {
             <div class="ll-list" id="ll-wl-ledger"></div>
         </div>
     `;
+    root.querySelector('#ll-wl-roll').onclick = async (e) => {
+        const b = e.currentTarget;
+        const orig = b.textContent;
+        b.disabled = true; b.textContent = '推演中…';
+        try {
+            const res = await rollInitialWalletBalance();
+            tryDirectWriteMvuBalance(res.balance);
+            notify(`已设定初始资金 ${formatMoney(res.balance, res.currency)}`);
+            rerender();
+        } catch (err) {
+            notify(`推演失败：${err.message}`, 'error');
+            b.disabled = false; b.textContent = orig;
+        }
+    };
     root.querySelector('#ll-wl-cur').onclick = async () => {
         const res = await openFormDialog({ title: '设置货币单位', fields: [{ name: 'c', label: '符号或单位', placeholder: '如 ¥、两银子、信用点、円', value: cur, required: true }], submitText: '保存' });
         if (res?.c) { st.wallet.currency = res.c.slice(0, 8); saveChatState(); rerender(); }

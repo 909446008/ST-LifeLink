@@ -4,6 +4,7 @@
 
 import { escapeHtml } from './utils.js';
 import { svgIcon } from './ui-icons.js';
+import { enhanceCustomSelects } from './ui-select.js';
 
 export function openFormDialog({ title = '输入', fields = [], submitText = '确定', onSubmit = null }) {
     return new Promise((resolve) => {
@@ -40,6 +41,7 @@ export function openFormDialog({ title = '输入', fields = [], submitText = '�
             </form>
         `;
         document.body.appendChild(mask);
+        enhanceCustomSelects(mask);
 
         const close = (val) => { mask.remove(); resolve(val); };
         mask.addEventListener('click', (e) => { if (e.target === mask) close(null); });

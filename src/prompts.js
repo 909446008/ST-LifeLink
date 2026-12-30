@@ -14,6 +14,9 @@ export const PROMPT_TASKS = [
     { id: 'tiebaReply', label: '贴吧楼中楼回帖', vars: ['{{title}}', '{{author}}', '{{content}}', '{{context}}', '{{reply}}'] },
     { id: 'douyinFeed', label: '抖音短视频推荐流', vars: ['{{context}}'] },
     { id: 'liveDanmaku', label: '直播间观众弹幕', vars: ['{{room}}', '{{context}}', '{{userLine}}'] },
+    { id: 'walletInit', label: '钱包初始资产推演', vars: ['{{user}}', '{{currency}}', '{{context}}'] },
+    { id: 'questGen', label: '桌面随机委托任务', vars: ['{{user}}', '{{time}}', '{{currency}}', '{{contacts}}', '{{context}}'] },
+    { id: 'proactivePush', label: 'NPC 主动私聊发起', vars: ['{{char}}', '{{user}}', '{{persona}}', '{{time}}', '{{story}}', '{{history}}'] },
     { id: 'storyScan', label: '正楼增量回流扫描', vars: ['{{user}}', '{{time}}', '{{currency}}', '{{floorText}}'] },
 ];
 
@@ -68,6 +71,18 @@ function createDefaults() {
         liveDanmaku: [
             { id: 'def_dm_sys', role: 'system', enabled: true, content: '模拟中文直播间弹幕（4~6 条短弹幕，4~22字，含不同性别观众与偶尔混入的熟人）。严格输出 JSON：{"danmaku":[{"user":"观众名","gender":"female|male|unknown","text":"弹幕"}]}' },
             { id: 'def_dm_usr', role: 'user', enabled: true, content: '{{context}}\n直播间：{{room}}\n{{userLine}}' },
+        ],
+        walletInit: [
+            { id: 'def_wi_sys', role: 'system', enabled: true, content: '你是角色扮演世界观资产推演器。根据角色背景、世界观与近期剧情，为用户合理随机推演一个符合身份的初始钱包余额与币种（避免千篇一律的整千数）。严格输出 JSON：{"currency":"¥","balance":680,"reason":"本月生活费结余"}' },
+            { id: 'def_wi_usr', role: 'user', enabled: true, content: '用户：{{user}}\n默认币种：{{currency}}\n【世界观与剧情上下文】\n{{context}}' },
+        ],
+        questGen: [
+            { id: 'def_qg_sys', role: 'system', enabled: true, content: '你是生活委托生成器。结合当前剧情、角色关系与世界观，生成 1 条自然有趣的日常或剧情小委托，奖励按情境给出金钱、物品或角色好感（至少一项）。严格输出 JSON：{"title":"8-16字标题","desc":"20-48字任务说明","targetApp":"wechat|tieba|douyin|wallet|general","rewardMoney":120,"rewardItem":{"name":"","desc":"","price":0},"rewardAffectionPeer":"","rewardAffectionDelta":0}' },
+            { id: 'def_qg_usr', role: 'user', enabled: true, content: '用户：{{user}}\n时间：{{time}}\n币种：{{currency}}\n已知联系人：{{contacts}}\n【世界观与剧情上下文】\n{{context}}' },
+        ],
+        proactivePush: [
+            { id: 'def_pp_sys', role: 'system', enabled: true, content: '你现在扮演「{{char}}」，结合最近剧情与时间，主动给「{{user}}」发 1~2 条自然的手机微信消息（日常挂念、吐槽、约见面、或延续刚才的事，严禁客服腔）。严格输出 JSON：{"messages":[{"kind":"text","text":"消息内容"}]}' },
+            { id: 'def_pp_usr', role: 'user', enabled: true, content: '{{persona}}\n时间：{{time}}\n【近期剧情】\n{{story}}\n【近期微信】\n{{history}}' },
         ],
         storyScan: [
             {

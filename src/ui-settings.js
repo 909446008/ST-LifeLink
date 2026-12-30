@@ -13,8 +13,10 @@ import { getVoiceCacheStats, clearAllVoiceBlobs } from './audio-store.js';
 import { getMediaCacheStats, clearAllMediaBlobs } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
 import { renderPromptsSettingsPane } from './ui-settings-prompts.js';
+import { renderEcoSettingsPane } from './ui-settings-eco.js';
+import { enhanceCustomSelects } from './ui-select.js';
 
-let activeSettingsTab = 'general'; // general | model | image | prompts | voice
+let activeSettingsTab = 'general'; // general | model | eco | image | prompts | voice
 let liveSaveTimer = null;
 
 function bindLiveField(el, applyFn) {
@@ -39,6 +41,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
             <div class="ll-set-nav">
                 <button type="button" class="${activeSettingsTab === 'general' ? 'active' : ''}" data-st="general">通用</button>
                 <button type="button" class="${activeSettingsTab === 'model' ? 'active' : ''}" data-st="model">模型</button>
+                <button type="button" class="${activeSettingsTab === 'eco' ? 'active' : ''}" data-st="eco">生态</button>
                 <button type="button" class="${activeSettingsTab === 'image' ? 'active' : ''}" data-st="image">生图</button>
                 <button type="button" class="${activeSettingsTab === 'prompts' ? 'active' : ''}" data-st="prompts">提示词</button>
                 <button type="button" class="${activeSettingsTab === 'voice' ? 'active' : ''}" data-st="voice">语音与同步</button>
@@ -93,6 +96,11 @@ export function renderSettingsApp(root, { rerender, notify }) {
         bindSoftConfirm(body.querySelector('#ll-s-reset'), () => {
             Object.assign(getChatState(), createEmptyChatState()); saveSettings(); syncPromptInjectionToST(); rerender(); notify('当前会话数据已重置');
         });
+        return;
+    }
+
+    if (activeSettingsTab === 'eco') {
+        renderEcoSettingsPane(body, { rerender, notify });
         return;
     }
 
@@ -171,6 +179,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
                 localBox.appendChild(card);
             });
         }
+        enhanceCustomSelects(body);
         return;
     }
 
@@ -217,6 +226,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
         const refreshImgStat = () => getMediaCacheStats().then((i) => { if (imgStat) imgStat.textContent = `本地配图缓存：${i.count} 张 · ${formatFileSize(i.bytes)}`; });
         refreshImgStat();
         bindSoftConfirm(body.querySelector('#ll-img-clr'), async () => { await clearAllMediaBlobs(); notify('已清空浏览器本地配图缓存'); refreshImgStat(); });
+        enhanceCustomSelects(body);
         return;
     }
 

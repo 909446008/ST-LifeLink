@@ -3,6 +3,7 @@
  */
 
 import { escapeHtml, formatMoney } from './utils.js';
+import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
 
 let splitAppId = '';
 let menuOpen = false;
@@ -24,13 +25,11 @@ export function setTabletSplitAppId(appId) {
     switcherOpen = false;
 }
 
-export function renderTabletHome(stage, dock, { st, apps, unread, appIconHtml, openApp }) {
+export function renderTabletHome(stage, dock, { st, apps, unread, appIconHtml, openApp, rerender, notify }) {
     menuOpen = false;
     switcherOpen = false;
     const dockIds = new Set(['wechat', 'qq', 'tieba', 'douyin', 'settings']);
     const dockApps = apps.filter((a) => dockIds.has(a.id));
-    const pendingNotes = (st.notes || []).filter((n) => !n.done).slice(0, 3);
-    const nextEvent = (st.calendar || [])[0] || null;
 
     dock.style.display = 'flex';
     dock.innerHTML = dockApps.map((a) => appIconHtml(a, unread, false)).join('');
@@ -41,20 +40,16 @@ export function renderTabletHome(stage, dock, { st, apps, unread, appIconHtml, o
                     <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
                     <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
                     <div class="ll-wid-row">
-                        <span>零钱 ${escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency))}</span>
+                        <span>零钱 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span>
                         <span>背包 ${(st.backpack || []).length} 件</span>
                     </div>
                 </div>
-                <div class="ll-widget-card ll-ipad-wlist">
-                    <div class="ll-wid-date">待办与日程</div>
-                    ${pendingNotes.length > 0
-                        ? pendingNotes.map((n) => `<div class="ll-wid-item"><i></i><span>${escapeHtml(n.title || n.content || '未命名待办')}</span></div>`).join('')
-                        : `<div class="ll-wid-sub">${nextEvent ? `${escapeHtml(nextEvent.date)} · ${escapeHtml(nextEvent.title)}` : '今日暂无待办安排'}</div>`}
-                </div>
+                ${buildQuestWidgetHtml(st, 'tablet')}
             </div>
             <div class="ll-hs-grid">${apps.map((a) => appIconHtml(a, unread, false)).join('')}</div>
         </div>
     `;
+    bindQuestWidgetEvents(stage, { rerender, notify });
     stage.querySelectorAll('[data-open-app]').forEach((btn) => { btn.onclick = () => openApp(btn.dataset.openApp); });
     dock.querySelectorAll('[data-open-app]').forEach((btn) => { btn.onclick = () => openApp(btn.dataset.openApp); });
 }

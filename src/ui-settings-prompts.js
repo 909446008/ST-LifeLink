@@ -3,6 +3,7 @@
  */
 
 import { escapeHtml, bindSoftConfirm } from './utils.js';
+import { enhanceCustomSelects } from './ui-select.js';
 import {
     PROMPT_TASKS,
     getTaskPromptEntries,
@@ -92,5 +93,6 @@ export function renderPromptsSettingsPane(container, { notify }) {
         });
         listEl.appendChild(card);
     });
+    enhanceCustomSelects(container);
     if (prevScroll > 0) container.scrollTop = prevScroll;
 }

@@ -1,0 +1,83 @@
+/**
+ * ST-LifeLink · 三端差异化桌面「委托任务」小组件（AI 依上下文派发 / 完成领奖 / 重摇 / 放弃）
+ */
+
+import { escapeHtml, formatMoney } from './utils.js';
+import { generateQuest, completeQuest, abandonQuest } from './life-engine.js';
+
+function formatRewardText(q, currency) {
+    const parts = [];
+    if (q.rewardMoney > 0) parts.push(formatMoney(q.rewardMoney, currency));
+    if (q.rewardItem?.name) parts.push(`物品「${q.rewardItem.name}」`);
+    if (q.rewardAffectionPeer && q.rewardAffectionDelta) {
+        parts.push(`${q.rewardAffectionPeer}好感${q.rewardAffectionDelta > 0 ? '+' : ''}${q.rewardAffectionDelta}`);
+    }
+    return parts.join(' · ') || '剧情推进';
+}
+
+export function buildQuestWidgetHtml(st, variant = 'phone') {
+    const cur = st.wallet.currency || '¥';
+    const active = (st.quests || []).filter((q) => q.status === 'active');
+    const shown = variant === 'phone' ? active.slice(0, 1) : active.slice(0, 2);
+
+    const itemsHtml = shown.length > 0
+        ? shown.map((q) => `
+            <div class="ll-qw-item" data-qid="${q.id}">
+                <div class="ll-qw-top">
+                    <b>${escapeHtml(q.title)}</b>
+                    <span class="ll-qw-rew">${escapeHtml(formatRewardText(q, cur))}</span>
+                </div>
+                ${variant !== 'phone' || shown.length === 1 ? `<div class="ll-qw-desc">${escapeHtml(q.desc)}</div>` : ''}
+                <div class="ll-qw-acts">
+                    <button type="button" class="ll-btn-xs ll-btn-pri" data-qa="done" data-qid="${q.id}">领奖</button>
+                    <button type="button" class="ll-btn-xs" data-qa="roll" data-qid="${q.id}">重摇</button>
+                    <button type="button" class="ll-btn-xs ll-btn-danger" data-qa="drop" data-qid="${q.id}">放弃</button>
+                </div>
+            </div>
+        `).join('')
+        : '<div class="ll-qw-empty">暂无委托，点击「接委托」由 AI 依当前剧情派发</div>';
+
+    return `
+        <div class="ll-widget-card ll-quest-widget is-${variant}">
+            <div class="ll-qw-head">
+                <span class="ll-wid-date">委托任务${active.length ? ` (${active.length})` : ''}</span>
+                <button type="button" class="ll-btn-xs" data-qa="new">接委托</button>
+            </div>
+            <div class="ll-qw-list">${itemsHtml}</div>
+        </div>
+    `;
+}
+
+export function bindQuestWidgetEvents(root, { rerender, notify }) {
+    if (!root) return;
+    root.querySelectorAll('[data-qa]').forEach((btn) => {
+        btn.onclick = async (e) => {
+            e.stopPropagation();
+            const act = btn.dataset.qa;
+            const qid = btn.dataset.qid || '';
+            if (act === 'done') {
+                const res = completeQuest(qid);
+                if (res) notify?.(`委托完成，获得 ${res.rewards.join('、') || '奖励'}`);
+                rerender?.();
+                return;
+            }
+            if (act === 'drop') {
+                abandonQuest(qid);
+                notify?.('已放弃该委托');
+                rerender?.();
+                return;
+            }
+            const orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = act === 'roll' ? '重摇中…' : '生成中…';
+            try {
+                await generateQuest({ replaceId: act === 'roll' ? qid : '' });
+                rerender?.();
+            } catch (err) {
+                notify?.(`生成委托失败：${err.message}`, 'error');
+                btn.disabled = false;
+                btn.textContent = orig;
+            }
+        };
+    });
+}

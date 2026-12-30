@@ -4,14 +4,15 @@
 
 import { getSTContext } from './src/utils.js';
 import { getSettings } from './src/settings.js';
-import { syncContactsFromBubbleBridge } from './src/storage.js';
+import { syncContactsFromBubbleBridge, triggerSessionResetHooks } from './src/storage.js';
 import { syncFromMvuToLifeLink } from './src/mvu-sync.js';
 import { syncPromptInjectionToST, markPendingEventsSynced, scanStoryFloorAndSync } from './src/story-sync.js';
 import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanner, updateFabBadge } from './src/ui-shell.js';
 import { installLifeLinkBridge } from './src/lifelink-bridge.js';
+import { startProactiveScheduler, triggerStoryDrivenProactive, resetSchedulerSessionTimers } from './src/proactive-scheduler.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.1.3';
+const ASSET_VERSION = '2.2.0';
 let initialized = false;
 let lastViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
 let resizeTimer = null;
@@ -144,10 +145,11 @@ function bindHostEvents() {
                     syncFromMvuToLifeLink();
                     if (getSettings().autoSyncFromStory) {
                         scanStoryFloorAndSync({ onNotify: showPhoneBanner })
-                            .then(() => { safeRerenderShell(); updateFabBadge(); })
+                            .then(() => { safeRerenderShell(); updateFabBadge(); return triggerStoryDrivenProactive(); })
                             .catch(() => {});
                     } else {
                         safeRerenderShell();
+                        triggerStoryDrivenProactive().catch(() => {});
                     }
                 }, 600);
             });
@@ -157,6 +159,8 @@ function bindHostEvents() {
                 setTimeout(() => {
                     pendingResizeRerender = false;
                     pendingDeferredRerender = false;
+                    triggerSessionResetHooks();
+                    resetSchedulerSessionTimers();
                     syncContactsFromBubbleBridge();
                     syncFromMvuToLifeLink();
                     syncPromptInjectionToST();
@@ -188,6 +192,7 @@ function bootstrap() {
         syncFromMvuToLifeLink();
         syncPromptInjectionToST();
         bindHostEvents();
+        startProactiveScheduler({ onPush: showPhoneBanner, onRerender: safeRerenderShell });
         console.log(MODULE_TAG, `已就绪 (v${ASSET_VERSION})`);
     } catch (err) {
         console.error(MODULE_TAG, '初始化失败:', err);
