@@ -8,9 +8,11 @@ import { getBridgeCharacterAvatars, pushCharacterInfoToBubbleSkin, hasBubbleBrid
 import { syncPromptInjectionToST } from './story-sync.js';
 import { mountAvatarEl } from './ui-wechat-parts.js';
 import { openFormDialog } from './ui-dialog.js';
+import { clearAppBadge } from './badges.js';
 
 export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
     syncContactsFromBubbleBridge();
+    clearAppBadge('contacts');
     const st = getChatState();
     const pending = st.contacts.filter((c) => c.status === 'pending');
     const others = st.contacts.filter((c) => c.status !== 'pending');

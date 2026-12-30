@@ -14,6 +14,9 @@ import { mountAvatarEl, applyBubbleSkinToMessage, collectStickerFromMessage } fr
 import { mountChatComposer } from './ui-chat-composer.js';
 import { openFormDialog, openImageLightbox } from './ui-dialog.js';
 import { svgIcon } from './ui-icons.js';
+import { placeShopOrder } from './commerce-engine.js';
+import { setCommerceSubView } from './ui-commerce.js';
+import { openAppByName } from './app-registry.js';
 import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
 
@@ -164,6 +167,53 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
         } else if (m.kind === 'transfer') {
             box.className = `ll-msg-tx is-${m.transferStatus || 'pending'}`;
             box.innerHTML = `<div class="ll-tx-amt">${escapeHtml(formatMoney(m.amount, st.wallet.currency))}</div><div class="ll-tx-note">${escapeHtml(m.text || '微信转账')} · ${m.transferStatus === 'accepted' ? '已收款' : (m.transferStatus === 'rejected' ? '已退回' : '待确认')}</div>`;
+        } else if (m.kind === 'pay_request' && m.card) {
+            const c = m.card;
+            const pst = c.payStatus || 'pending';
+            const stMap = {
+                pending: { cls: 'is-pending', badge: '等待对方付款', foot: '代付请求已发出' },
+                paid: { cls: 'is-paid', badge: '已代付', foot: `${escapeHtml(c.paidBy || contact.name)} 已为你付款` },
+                refused: { cls: 'is-refused', badge: '未代付', foot: '对方婉拒了本次代付' },
+                self_paid: { cls: 'is-paid', badge: '已自付', foot: '已由本人余额完成支付' },
+            }[pst] || { cls: 'is-pending', badge: '待付款', foot: '' };
+            box.className = `ll-pay-card ${stMap.cls}`;
+            box.innerHTML = `
+                <div class="ll-pay-top">
+                    <span class="ll-pay-tag">${escapeHtml(c.sourceLabel || '商品代付')}</span>
+                    <span class="ll-pay-st">${stMap.badge}</span>
+                </div>
+                <div class="ll-pay-title">${escapeHtml(c.title)}</div>
+                <div class="ll-pay-price">${escapeHtml(formatMoney(c.price, st.wallet.currency))}</div>
+                ${c.note ? `<div class="ll-pay-note">“${escapeHtml(c.note)}”</div>` : ''}
+                <div class="ll-pay-foot">
+                    <span>${stMap.foot}</span>
+                    ${(pst === 'paid' || pst === 'self_paid') ? '<button type="button" class="ll-pay-act" data-pa="view">看物流 ›</button>' : ''}
+                    ${pst === 'refused' ? '<button type="button" class="ll-pay-act" data-pa="self">自己支付</button>' : ''}
+                </div>
+            `;
+            const viewBtn = box.querySelector('[data-pa="view"]');
+            if (viewBtn) viewBtn.onclick = () => {
+                const appId = c.source === 'xianyu' ? 'xianyu' : 'taobao';
+                setCommerceSubView(appId, appId === 'xianyu' ? 'bought' : 'orders');
+                openAppByName(appId);
+            };
+            const selfBtn = box.querySelector('[data-pa="self"]');
+            if (selfBtn) selfBtn.onclick = () => {
+                try {
+                    const ord = placeShopOrder({ platform: c.source === 'xianyu' ? 'xianyu' : 'taobao', item: c.item || { title: c.title, shop: c.shop, price: c.price, desc: c.desc }, dealPrice: c.price });
+                    c.payStatus = 'self_paid'; c.orderId = ord.id;
+                    saveChatState(); notify(`已自行支付「${c.title}」`); rerender();
+                } catch (err) { notify(err.message, 'error'); }
+            };
+        } else if (m.kind === 'share_card' && m.card) {
+            const c = m.card;
+            box.className = `ll-share-card src-${escapeHtml(c.source || 'taobao')}`;
+            box.innerHTML = `
+                <div class="ll-share-head"><span class="ll-share-src">${escapeHtml(c.sourceLabel || '分享')}</span>${c.price > 0 ? `<b class="ll-share-price">${escapeHtml(formatMoney(c.price, st.wallet.currency))}</b>` : ''}</div>
+                <div class="ll-share-title">${escapeHtml(c.title)}</div>
+                ${c.desc || c.subtitle ? `<div class="ll-share-desc">${escapeHtml((c.desc || c.subtitle).slice(0, 56))}</div>` : ''}
+                ${c.note ? `<div class="ll-share-note">${escapeHtml(c.note)}</div>` : ''}
+            `;
         } else {
             box.className = 'll-msg-bbl-wrap';
             const bbl = document.createElement('div'); bbl.className = 'll-msg-bbl'; bbl.textContent = m.text;

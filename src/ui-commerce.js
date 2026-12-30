@@ -10,12 +10,20 @@ import {
     refreshShopFeed, placeShopOrder, stepOrderLogistics, confirmOrderPickup,
     sendCommerceChat, applyAfterSale, listItemToXianyu, summonXianyuBuyers, acceptXianyuOffer,
 } from './commerce-engine.js';
+import { clearAppBadge } from './badges.js';
+import { openShareToWeChatDialog } from './share-to-wechat.js';
 
 let tbTab = 'shop'; // shop | orders | addr
 let xyTab = 'market'; // market | mine | bought
 let tbKeyword = '';
 let xyKeyword = '';
-let activeChatCtx = null; // { backApp, chatKey, role, title, item, price, floorPrice, onDeal }
+let activeChatCtx = null;
+
+export function setCommerceSubView(app, tab) {
+    if (app === 'taobao' && ['shop', 'orders', 'addr'].includes(tab)) tbTab = tab;
+    if (app === 'xianyu' && ['market', 'mine', 'bought'].includes(tab)) xyTab = tab;
+    activeChatCtx = null;
+}
 
 registerSessionResetHook(() => {
     tbTab = 'shop'; xyTab = 'market'; tbKeyword = ''; xyKeyword = ''; activeChatCtx = null;
@@ -95,20 +103,29 @@ async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
     }
     const addrs = sh.addresses;
     const def = getDefaultAddress();
+    const friends = (st.contacts || []).filter((c) => c.status === 'friend');
+    const fields = [
+        {
+            name: 'addr', label: '收货地址', type: 'select', value: def?.id || '',
+            options: addrs.map((a) => ({ value: a.id, label: `${a.label}${a.giftPeerName ? ` · 礼物给${a.giftPeerName}` : ''}（${a.receiver}）` })),
+        },
+    ];
+    if (friends.length) {
+        fields.push({
+            name: 'giftTo', label: '直接寄给好友（可选礼物）', type: 'select', value: '',
+            options: [{ value: '', label: '不指定（按上方收货地址）' }, ...friends.map((f) => ({ value: f.norm, label: `送给 ${f.name}（收货后自动涨好感+微信反馈）` }))],
+        });
+    }
     const res = await openFormDialog({
         title: `确认下单 · ${formatMoney(pay, cur)}`,
-        fields: [
-            {
-                name: 'addr', label: '收货地址', type: 'select', value: def?.id || '',
-                options: addrs.map((a) => ({ value: a.id, label: `${a.label}（${a.receiver} · ${a.detail.slice(0, 18)}）` })),
-            },
-        ],
+        fields,
         submitText: `支付 ${formatMoney(pay, cur)}`,
     });
     if (!res) return;
     try {
-        placeShopOrder({ platform, item, addressId: res.addr, dealPrice: pay });
-        notify(`已下单「${item.title}」`);
+        const gf = res.giftTo ? friends.find((f) => f.norm === res.giftTo) : null;
+        placeShopOrder({ platform, item, addressId: res.addr, dealPrice: pay, giftToNorm: gf?.norm || '', giftToName: gf?.name || '' });
+        notify(gf ? `已下单礼物「${item.title}」寄给 ${gf.name}` : `已下单「${item.title}」`);
         if (platform === 'taobao') tbTab = 'orders';
         else xyTab = 'bought';
         rerender();
@@ -124,29 +141,35 @@ function renderOrdersList(body, orders, { backApp, cur, rerender, notify }) {
         const stage = LOGISTICS_STEPS[ord.statusIdx] || '已签收';
         const card = document.createElement('div'); card.className = 'll-card-col';
         const platTag = ord.platform === 'xianyu' ? '<span class="ll-chip">闲鱼</span>' : '';
+        const giftTag = ord.giftToName ? `<span class="ll-chip ll-chip-gift">送给 ${escapeHtml(ord.giftToName)}</span>` : '';
+        const paidTag = ord.paidBy ? `<span class="ll-chip ll-chip-paid">${escapeHtml(ord.paidBy)}代付</span>` : '';
         const asBadge = ord.afterSale
             ? `<span class="ll-chip">${ord.afterSale.status === 'returned' ? '已退货退款' : (ord.afterSale.status === 'exchanged' ? '已换货' : '售后被拒')}</span>`
             : '';
         card.innerHTML = `
             <div class="ll-pane-head">
-                <div class="ll-row-title"><b>${escapeHtml(ord.title)}</b>${platTag}</div>
+                <div class="ll-row-title"><b>${escapeHtml(ord.title)}</b>${platTag}${giftTag}${paidTag}</div>
                 <div style="display:flex; gap:4px; align-items:center;">${asBadge}<span class="ll-chip">${escapeHtml(stage)}</span></div>
             </div>
-            <small class="ll-muted">${escapeHtml(ord.shop)} · 实付 ${escapeHtml(formatMoney(ord.price, cur))}${ord.addressSnapshot ? ` · ${escapeHtml(ord.addressSnapshot.label)}` : ''}</small>
-            ${ord.pickupCode && ord.statusIdx === 4 ? `<div class="ll-pickup-box">取件码 <b>${escapeHtml(ord.pickupCode)}</b><span>凭码签收自动入背包</span></div>` : ''}
+            <small class="ll-muted">${escapeHtml(ord.shop)} · ${ord.paidBy ? `${escapeHtml(ord.paidBy)}代付` : '实付'} ${escapeHtml(formatMoney(ord.price, cur))}${ord.addressSnapshot ? ` · ${escapeHtml(ord.addressSnapshot.label)}` : ''}</small>
+            ${ord.pickupCode && ord.statusIdx === 4 ? `<div class="ll-pickup-box">${ord.giftToName ? `礼物已达 <b>${escapeHtml(ord.giftToName)}</b><span>点确认签收触发对方反馈</span>` : `取件码 <b>${escapeHtml(ord.pickupCode)}</b><span>凭码签收自动入背包</span>`}</div>` : ''}
             ${ord.traces?.[0] ? `<div class="ll-trace-line">${escapeHtml(ord.traces[0].time)} · ${escapeHtml(ord.traces[0].text)}</div>` : ''}
             ${ord.afterSale?.reply ? `<div class="ll-trace-line">售后回复：${escapeHtml(ord.afterSale.reply)}</div>` : ''}
             <div class="ll-row-acts" style="flex-wrap:wrap;">
                 ${ord.statusIdx < 4 && ord.afterSale?.status !== 'returned' ? '<button type="button" class="ll-btn-xs" data-a="step">推进物流</button>' : ''}
-                ${ord.statusIdx === 4 && ord.afterSale?.status !== 'returned' ? '<button type="button" class="ll-btn-xs ll-btn-pri" data-a="pick">取件签收</button>' : ''}
+                ${ord.statusIdx === 4 && ord.afterSale?.status !== 'returned' ? `<button type="button" class="ll-btn-xs ll-btn-pri" data-a="pick">${ord.giftToName ? '确认对方签收' : '取件签收'}</button>` : ''}
                 <button type="button" class="ll-btn-xs" data-a="chat">${ord.platform === 'xianyu' ? '联系卖家' : '联系商家'}</button>
-                ${(!ord.afterSale || ord.afterSale.status === 'rejected') ? '<button type="button" class="ll-btn-xs" data-a="as">退换货</button>' : ''}
+                ${(!ord.afterSale || ord.afterSale.status === 'rejected') && !ord.giftToName ? '<button type="button" class="ll-btn-xs" data-a="as">退换货</button>' : ''}
             </div>
         `;
         const stepBtn = card.querySelector('[data-a="step"]');
         if (stepBtn) stepBtn.onclick = () => { stepOrderLogistics(ord.id); rerender(); };
         const pickBtn = card.querySelector('[data-a="pick"]');
-        if (pickBtn) pickBtn.onclick = () => { confirmOrderPickup(ord.id); notify(`「${ord.title}」已签收并放入背包`); rerender(); };
+        if (pickBtn) pickBtn.onclick = async () => {
+            const r = await confirmOrderPickup(ord.id);
+            notify(r?.giftDelivered ? `${r.peerName} 已签收礼物，正准备给你发微信…` : `「${ord.title}」已签收并放入背包`);
+            rerender();
+        };
         card.querySelector('[data-a="chat"]').onclick = () => {
             activeChatCtx = { backApp, chatKey: `ord_${ord.id}`, role: `${ord.platform === 'xianyu' ? '闲鱼卖家' : '店铺客服'}「${ord.shop}」`, title: ord.shop, item: ord.title, price: ord.price, floorPrice: ord.price };
             rerender();
@@ -173,7 +196,8 @@ function renderOrdersList(body, orders, { backApp, cur, rerender, notify }) {
     });
 }
 
-export function renderTaobaoApp(root, { rerender, notify, openApp }) {
+export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWith }) {
+    clearAppBadge('taobao');
     if (activeChatCtx?.backApp === 'taobao') { renderCommerceChatPane(root, activeChatCtx, { rerender, notify }); return; }
     const st = getChatState();
     const sh = getShopState();
@@ -226,10 +250,15 @@ export function renderTaobaoApp(root, { rerender, notify, openApp }) {
                 <div class="ll-shop-desc">${escapeHtml(it.desc)}</div>
                 <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
                 <div class="ll-shop-acts">
-                    <button type="button" class="ll-btn-xs" data-a="chat">问客服</button>
+                    <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付/转</button>
+                    <button type="button" class="ll-btn-xs" data-a="chat">客服</button>
                     <button type="button" class="ll-btn-xs ll-btn-pri" data-a="buy">购买</button>
                 </div>
             `;
+            card.querySelector('[data-a="share"]').onclick = () => openShareToWeChatDialog({
+                source: 'taobao', title: it.title, subtitle: it.shop, price: it.price, shop: it.shop, desc: it.desc,
+                item: it, allowPayForMe: true, openWeChatWith, rerender, notify,
+            });
             card.querySelector('[data-a="chat"]').onclick = () => {
                 activeChatCtx = {
                     backApp: 'taobao', chatKey: `tb_${it.id}`, role: `淘宝店铺「${it.shop}」客服`,
@@ -249,8 +278,25 @@ export function renderTaobaoApp(root, { rerender, notify, openApp }) {
         return;
     }
 
-    // 收货地址管理
-    body.innerHTML = `<div class="ll-pane-head"><b>收货地址 (${sh.addresses.length})</b><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-addr-add">新增地址</button></div><div class="ll-list" id="ll-addr-list"></div>`;
+    // 收货地址管理（支持一键导入好友地址寄送礼物）
+    body.innerHTML = `<div class="ll-pane-head"><b>收货地址 (${sh.addresses.length})</b><div style="display:flex; gap:5px;"><button type="button" class="ll-btn-xs" id="ll-addr-friend">导入好友地址</button><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-addr-add">新增地址</button></div></div><div class="ll-list" id="ll-addr-list"></div>`;
+    body.querySelector('#ll-addr-friend').onclick = async () => {
+        const friends = (st.contacts || []).filter((c) => c.status === 'friend');
+        if (!friends.length) { notify('通讯录暂无好友可导入', 'error'); return; }
+        const res = await openFormDialog({
+            title: '导入好友收件地址',
+            fields: [
+                { name: 'peer', label: '选择好友', type: 'select', value: friends[0].norm, options: friends.map((f) => ({ value: f.norm, label: `${f.name}（${f.relation || '好友'}）` })) },
+                { name: 'detail', label: '好友地址说明', value: '对方常用住址 / 门口快递柜', required: true },
+            ],
+            submitText: '导入地址',
+        });
+        if (!res) return;
+        const f = friends.find((x) => x.norm === res.peer);
+        if (!f) return;
+        upsertAddress({ label: `送给 ${f.name}`, receiver: f.name, phone: '好友隐私号码', detail: res.detail, giftPeerNorm: f.norm, giftPeerName: f.name, isDefault: false });
+        notify(`已导入「${f.name}」的收件地址`); rerender();
+    };
     body.querySelector('#ll-addr-add').onclick = async () => {
         const res = await openFormDialog({
             title: '新增收货地址',
@@ -278,7 +324,8 @@ export function renderTaobaoApp(root, { rerender, notify, openApp }) {
     });
 }
 
-export function renderXianyuApp(root, { rerender, notify }) {
+export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
+    clearAppBadge('xianyu');
     if (activeChatCtx?.backApp === 'xianyu') { renderCommerceChatPane(root, activeChatCtx, { rerender, notify }); return; }
     const st = getChatState();
     const sh = getShopState();
@@ -354,10 +401,15 @@ export function renderXianyuApp(root, { rerender, notify }) {
                 <div class="ll-shop-desc">${escapeHtml(it.desc)}</div>
                 <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
                 <div class="ll-shop-acts">
-                    <button type="button" class="ll-btn-xs" data-a="haggle">聊一聊/砍价</button>
-                    <button type="button" class="ll-btn-xs ll-btn-pri" data-a="buy">直接拍</button>
+                    <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付/转</button>
+                    <button type="button" class="ll-btn-xs" data-a="haggle">砍价</button>
+                    <button type="button" class="ll-btn-xs ll-btn-pri" data-a="buy">拍下</button>
                 </div>
             `;
+            card.querySelector('[data-a="share"]').onclick = () => openShareToWeChatDialog({
+                source: 'xianyu', title: it.title, subtitle: it.shop, price: it.price, shop: it.shop, desc: it.desc,
+                item: it, allowPayForMe: true, openWeChatWith, rerender, notify,
+            });
             card.querySelector('[data-a="haggle"]').onclick = () => {
                 activeChatCtx = {
                     backApp: 'xianyu', chatKey: `xy_${it.id}`, role: `闲鱼个人卖家「${it.shop}」`,

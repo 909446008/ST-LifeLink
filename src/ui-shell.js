@@ -18,10 +18,11 @@ import { renderTiebaApp } from './ui-tieba.js';
 import { renderDouyinApp } from './ui-douyin.js';
 import { renderContactsApp } from './ui-contacts.js';
 import { renderCalendarApp, renderNotesApp, renderBagWalletApp } from './ui-life.js';
-import { renderTaobaoApp, renderXianyuApp } from './ui-commerce.js';
+import { renderTaobaoApp, renderXianyuApp, setCommerceSubView } from './ui-commerce.js';
 import { renderSettingsApp } from './ui-settings.js';
 import { refreshLiveWorldTime } from './world-clock.js';
 import { registerAppOpener, registerVoiceSynthesizer } from './app-registry.js';
+import { getAppBadgeCount, getTotalBadgeCount } from './badges.js';
 import {
     snapshotScrollPositions,
     restoreScrollPositions,
@@ -82,12 +83,7 @@ function getEffectiveShellMode() {
 }
 
 export function getUnreadCount() {
-    const st = getChatState();
-    let total = st.contacts.filter((c) => c.status === 'pending').length;
-    for (const msgs of Object.values(st.chats || {})) {
-        for (const m of (msgs || [])) if (m.unread) total++;
-    }
-    return total;
+    return getTotalBadgeCount();
 }
 
 export function updateFabBadge() {
@@ -138,13 +134,13 @@ export function closeLifeLinkShell() {
     updateFabBadge();
 }
 
-function appIconHtml(a, unread = 0, running = false) {
-    const showBadge = (a.id === 'wechat' && unread > 0);
+function appIconHtml(a, _unread = 0, running = false) {
+    const badge = getAppBadgeCount(a.id);
     return `
         <button type="button" class="ll-app-tile" data-open-app="${a.id}" title="${a.label}">
             <span class="ll-app-ico" style="background:${a.bg};">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${a.svg}</svg>
-                ${showBadge ? `<i class="ll-ico-badge">${unread > 99 ? '99+' : unread}</i>` : ''}
+                ${badge > 0 ? `<i class="ll-ico-badge">${badge > 99 ? '99+' : badge}</i>` : ''}
             </span>
             <span class="ll-app-lb">${a.label}</span>
             ${running ? '<i class="ll-run-dot"></i>' : ''}
@@ -384,7 +380,10 @@ export function openLifeLinkShell(target = '') {
     const isExplicitHome = target === '' || (target && typeof target === 'object' && target.app === '');
     const opts = typeof target === 'string' ? { app: target } : (target || {});
     if (opts.peerNorm) activePeerNorm = opts.peerNorm;
-    if (opts.subView) wechatSubView = opts.subView;
+    if (opts.subView) {
+        if (opts.app === 'taobao' || opts.app === 'xianyu') setCommerceSubView(opts.app, opts.subView);
+        else wechatSubView = opts.subView;
+    }
     if (opts.app) {
         if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(APPS.find((a) => a.id === opts.app) || APPS[0]);
         else activeApp = opts.app;

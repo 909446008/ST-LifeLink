@@ -8,6 +8,7 @@ import { syncPromptInjectionToST } from './story-sync.js';
 import { openFormDialog } from './ui-dialog.js';
 import { advanceWorldDay, weekdayOf, deviceWorldTime, worldTimeSourceLabel } from './world-clock.js';
 import { planDaysWithAI } from './calendar-engine.js';
+import { clearAppBadge } from './badges.js';
 
 let viewYear = 0;
 let viewMonth = 0;
@@ -240,6 +241,7 @@ function renderDayDetail(root, st, ds, { rerender, notify }) {
 }
 
 export function renderCalendarApp(root, { rerender, notify }) {
+    clearAppBadge('calendar');
     const st = getChatState();
     ensureViewMonth(st.worldTime.date);
     if (detailDate) { renderDayDetail(root, st, detailDate, { rerender, notify }); return; }

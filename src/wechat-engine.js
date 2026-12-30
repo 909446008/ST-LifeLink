@@ -54,6 +54,8 @@ export async function generateWeChatReply(contact, userAction) {
         const who = m.sender === 'user' ? userName : contact.name;
         if (m.kind === 'sticker' && m.sticker) return `${who}：[表情包·来源:${m.sticker.originCharacter || who}·情绪:${m.sticker.mood || ''}·配字:${m.sticker.caption || ''}]`;
         if (m.kind === 'transfer') return `${who}：[转账 ${st.wallet.currency}${m.amount} · ${m.transferStatus || '待收'}]`;
+        if (m.kind === 'share_card' && m.card) return `${who}：[分享${m.card.sourceLabel}「${m.card.title}」${m.card.price ? ` ${st.wallet.currency}${m.card.price}` : ''}]${m.card.note ? ` ${m.card.note}` : ''}`;
+        if (m.kind === 'pay_request' && m.card) return `${who}：[请代付「${m.card.title}」${st.wallet.currency}${m.card.price} · ${m.card.payStatus === 'paid' ? '已代付' : (m.card.payStatus === 'refused' ? '未代付' : '待付款')}]`;
         if (m.kind === 'image') return `${who}：[发送图片${m.text ? `：${m.text}` : ''}]`;
         if (m.kind === 'file') return `${who}：[发送文件：${m.file?.name || '附件'}]`;
         if (m.kind === 'voice') return `${who}：[语音条] ${m.text}`;
@@ -76,6 +78,12 @@ export async function generateWeChatReply(contact, userAction) {
         actionDesc = `用户发来文件「${userAction.fileName || '附件'}」（${userAction.fileSize || ''}）${userAction.text ? `，附言：「${userAction.text}」` : ''}。${body}`;
     } else if (userAction.kind === 'transfer') {
         actionDesc = `用户发来微信转账 ${st.wallet.currency}${userAction.amount}，备注「${userAction.text || '转账'}」，请决定 accept 或 reject 并回复。`;
+    } else if (userAction.kind === 'pay_request' && userAction.card) {
+        const c = userAction.card;
+        actionDesc = `用户发来好友代付申请：${c.sourceLabel}「${c.title}」（${c.shop || '商家'}），金额 ${st.wallet.currency}${c.price}，简介「${c.desc || '无'}」${c.note ? `，附言「${c.note}」` : ''}。请结合你的人设、关系、好感度和价格真实决定是否帮 TA 付款：愿意代付请设 payForOrderDecision:"pay"，婉拒/逗对方自己买请设 payForOrderDecision:"refuse"，并在 messages 里自然回复。`;
+    } else if (userAction.kind === 'share_card' && userAction.card) {
+        const c = userAction.card;
+        actionDesc = `用户转发了一条${c.sourceLabel}给你：「${c.title}」${c.price ? `（${st.wallet.currency}${c.price}）` : ''}${c.subtitle ? ` · ${c.subtitle}` : ''}${c.desc ? `，摘要：${c.desc}` : ''}${c.note ? `，附言：「${c.note}」` : ''}。请按你的人设自然点评回应。`;
     } else {
         actionDesc = `用户发来微信消息：「${userAction.text}」`;
     }
@@ -118,6 +126,7 @@ export async function generateWeChatReply(contact, userAction) {
     return {
         behavior: ['reply', 'ignore', 'block'].includes(parsed.behavior) ? parsed.behavior : 'reply',
         transferDecision: ['accept', 'reject'].includes(parsed.transferDecision) ? parsed.transferDecision : '',
+        payForOrderDecision: ['pay', 'refuse'].includes(parsed.payForOrderDecision) ? parsed.payForOrderDecision : '',
         affectionDelta: Math.max(-10, Math.min(10, Number(parsed.affectionDelta) || 0)),
         messages: msgs.length > 0 ? msgs : [{ kind: 'text', text: '嗯。' }],
     };

@@ -10,12 +10,13 @@ import { syncPromptInjectionToST } from './story-sync.js';
 import { generateDouyinFeed, generateLiveDanmakuBatch } from './community-engine.js';
 import { svgIcon } from './ui-icons.js';
 import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
+import { openShareToWeChatDialog } from './share-to-wechat.js';
 
 let dyMode = 'feed';
 let cmtDrawerOpen = false;
 registerSessionResetHook(() => { dyMode = 'feed'; cmtDrawerOpen = false; });
 
-export function renderDouyinApp(root, { rerender, notify }) {
+export function renderDouyinApp(root, { rerender, notify, openWeChatWith }) {
     const st = getChatState();
     const s = getSettings();
     const dy = st.douyin;
@@ -116,6 +117,7 @@ export function renderDouyinApp(root, { rerender, notify }) {
                     <button type="button" class="ll-dy-act ${v.followed ? 'is-on' : ''}" id="ll-dy-fol">${v.followed ? '已关' : '关注'}</button>
                     <button type="button" class="ll-dy-act ${v.liked ? 'is-liked' : ''}" id="ll-dy-like">${svgIcon('heart', 18)}<span>${v.likes}</span></button>
                     <button type="button" class="ll-dy-act" id="ll-dy-cmtbtn">${svgIcon('comment', 18)}<span>${(v.comments || []).length}</span></button>
+                    <button type="button" class="ll-dy-act" id="ll-dy-share" title="转发给微信好友"><span>转发</span></button>
                     <button type="button" class="ll-dy-act" id="ll-dy-cover">${svgIcon('sparkle', 17)}<span>封面</span></button>
                     <button type="button" class="ll-dy-act" id="ll-dy-prev" title="上一条">${svgIcon('chevUp', 18)}</button>
                     <button type="button" class="ll-dy-act" id="ll-dy-next" title="下一条">${svgIcon('chevDown', 18)}</button>
@@ -146,6 +148,10 @@ export function renderDouyinApp(root, { rerender, notify }) {
         saveChatState(); rerender();
     };
     body.querySelector('#ll-dy-cmtbtn').onclick = () => { cmtDrawerOpen = !cmtDrawerOpen; rerender(); };
+    body.querySelector('#ll-dy-share').onclick = () => openShareToWeChatDialog({
+        source: 'douyin', title: v.title, subtitle: `@${v.author} · ${v.bgm || '原声'}`, desc: v.sceneDesc,
+        allowPayForMe: false, openWeChatWith, rerender, notify,
+    });
     body.querySelector('#ll-dy-cover').onclick = (e) => {
         const b = e.currentTarget; b.disabled = true;
         enqueueSceneImage({

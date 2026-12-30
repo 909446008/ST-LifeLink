@@ -2,14 +2,17 @@
  * ST-LifeLink · 淘宝与闲鱼核心交易引擎（商品流 / 原子下单 / 取件入包 / 砍价聊天 / AI 判决+代码原子退换货 / 闲鱼挂售回血）
  */
 
-import { parseJsonLoose, uid, formatMoney } from './utils.js';
-import { getChatState, saveChatState, adjustWallet, upsertBackpackItem, recordPendingStoryEvent } from './storage.js';
+import { parseJsonLoose, uid, formatMoney, normalizeName } from './utils.js';
+import { getChatState, saveChatState, adjustWallet, upsertBackpackItem, appendChatMessage, upsertContact, recordPendingStoryEvent } from './storage.js';
 import { runLifeLinkAi } from './ai-router.js';
 import { renderPromptMessages } from './prompts.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { buildWorldContextSnippet } from './life-engine.js';
 import { getShopState, getDefaultAddress, advanceOneOrderStep, LOGISTICS_STEPS } from './commerce-store.js';
+import { bumpAppBadge } from './badges.js';
+import { generateWeChatReply } from './wechat-engine.js';
+import { emitDanmakuNotice } from './ui-danmaku.js';
 
 export async function refreshShopFeed(platform = 'taobao', keyword = '') {
     const st = getChatState();
@@ -43,16 +46,21 @@ export async function refreshShopFeed(platform = 'taobao', keyword = '') {
     return normalized;
 }
 
-export function placeShopOrder({ platform = 'taobao', item, addressId = '', dealPrice = null }) {
+export function placeShopOrder({ platform = 'taobao', item, addressId = '', dealPrice = null, giftToNorm = '', giftToName = '', paidBy = '' }) {
     if (!item?.title) throw new Error('商品信息无效');
     const st = getChatState();
     const sh = getShopState();
     const cur = st.wallet.currency || '¥';
     const addr = sh.addresses.find((a) => a.id === addressId) || getDefaultAddress();
+    const finalGiftNorm = giftToNorm || addr?.giftPeerNorm || '';
+    const finalGiftName = giftToName || addr?.giftPeerName || '';
     const pay = Math.max(0.01, Math.round((Number(dealPrice ?? item.price) || 0) * 100) / 100);
-    const res = adjustWallet(-pay, `${platform === 'xianyu' ? '闲鱼' : '淘宝'}购买 · ${item.title}`, { peer: item.shop, source: platform });
-    if (!res.ok) throw new Error(res.error || '余额不足，无法下单');
-    tryDirectWriteMvuBalance(res.balance);
+    // 若由好友代付，则不扣用户余额
+    if (!paidBy) {
+        const res = adjustWallet(-pay, `${platform === 'xianyu' ? '闲鱼' : '淘宝'}${finalGiftName ? `送礼(${finalGiftName})` : '购买'} · ${item.title}`, { peer: finalGiftName || item.shop, source: platform });
+        if (!res.ok) throw new Error(res.error || '余额不足，无法下单');
+        tryDirectWriteMvuBalance(res.balance);
+    }
 
     const timeStr = `${st.worldTime.date} ${st.worldTime.time || '09:00'}`;
     const order = {
@@ -64,16 +72,27 @@ export function placeShopOrder({ platform = 'taobao', item, addressId = '', deal
         price: pay,
         statusIdx: 0,
         pickupCode: '',
-        addressSnapshot: addr ? { label: addr.label, receiver: addr.receiver, detail: addr.detail } : null,
-        traces: [{ time: timeStr, text: `已下单，收货地「${addr?.label || '默认地址'}」` }],
+        giftToNorm: finalGiftNorm,
+        giftToName: finalGiftName,
+        paidBy: String(paidBy || ''),
+        addressSnapshot: finalGiftName
+            ? { label: `送给 ${finalGiftName}`, receiver: finalGiftName, detail: addr?.detail || `${finalGiftName} 的收件地址` }
+            : (addr ? { label: addr.label, receiver: addr.receiver, detail: addr.detail } : null),
+        traces: [{ time: timeStr, text: `${paidBy ? `已由 ${paidBy} 代付下单` : '已下单'}，${finalGiftName ? `收礼人「${finalGiftName}」` : `收货地「${addr?.label || '默认地址'}」`}` }],
         bagItemId: '',
         afterSale: null, // { kind:'return'|'exchange', status:'returned'|'exchanged'|'rejected', reply }
         createdAt: Date.now(),
     };
     sh.tbOrders.unshift(order);
     if (sh.tbOrders.length > 60) sh.tbOrders = sh.tbOrders.slice(0, 60);
-    recordPendingStoryEvent(`在${platform === 'xianyu' ? '闲鱼' : '淘宝'}下单了「${item.title}」（实付 ${formatMoney(pay, cur)}）`, {
-        type: 'commerce', tier: 'core', mvuHint: `余额减少 ${formatMoney(pay, cur)}`,
+    if (paidBy) bumpAppBadge(platform === 'xianyu' ? 'xianyu' : 'taobao', 1);
+    const evSummary = paidBy
+        ? `${paidBy}帮你代付了${platform === 'xianyu' ? '闲鱼' : '淘宝'}商品「${item.title}」（${formatMoney(pay, cur)}）`
+        : (finalGiftName
+            ? `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}买了「${item.title}」寄给${finalGiftName}（实付 ${formatMoney(pay, cur)}）`
+            : `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}下单了「${item.title}」（实付 ${formatMoney(pay, cur)}）`);
+    recordPendingStoryEvent(evSummary, {
+        type: 'commerce', tier: 'core', mvuHint: paidBy ? '' : `余额减少 ${formatMoney(pay, cur)}`,
     });
     saveChatState(); syncPromptInjectionToST();
     return order;
@@ -87,20 +106,51 @@ export function stepOrderLogistics(orderId) {
     const tStr = `${st.worldTime.date} ${st.worldTime.time || '09:00'}`;
     if (!advanceOneOrderStep(ord, tStr)) return ord;
     if (ord.statusIdx === 4) {
-        recordPendingStoryEvent(`快递「${ord.title}」已到站待取，取件码 ${ord.pickupCode}`, { type: 'commerce', tier: 'core' });
+        bumpAppBadge(ord.platform === 'xianyu' ? 'xianyu' : 'taobao', 1);
+        recordPendingStoryEvent(
+            ord.giftToName ? `寄给${ord.giftToName}的礼物「${ord.title}」已送达待签收` : `快递「${ord.title}」已到站待取，取件码 ${ord.pickupCode}`,
+            { type: 'commerce', tier: 'core' },
+        );
         syncPromptInjectionToST();
     }
     saveChatState();
     return ord;
 }
 
-export function confirmOrderPickup(orderId) {
+export async function confirmOrderPickup(orderId) {
     const st = getChatState();
     const sh = getShopState();
     const ord = sh.tbOrders.find((o) => o.id === orderId);
     if (!ord || ord.statusIdx >= 5) return null;
     ord.statusIdx = 5;
-    ord.traces.unshift({ time: `${st.worldTime.date} ${st.worldTime.time || '09:00'}`, text: `已凭取件码 ${ord.pickupCode || '本人'} 签收并收入背包` });
+    const tStr = `${st.worldTime.date} ${st.worldTime.time || '09:00'}`;
+    if (ord.giftToName) {
+        ord.traces.unshift({ time: tStr, text: `${ord.giftToName} 已签收你寄出的礼物「${ord.title}」` });
+        const peer = st.contacts.find((c) => c.norm === normalizeName(ord.giftToNorm || ord.giftToName));
+        if (peer) {
+            const gain = Math.max(2, Math.min(8, Math.round(2 + Math.log10(Math.max(10, ord.price)) * 2)));
+            upsertContact({ name: peer.name, affection: (Number(peer.affection) || 50) + gain });
+            recordPendingStoryEvent(`寄给${peer.name}的礼物「${ord.title}」已签收，好感 +${gain}`, { type: 'commerce', tier: 'core' });
+            saveChatState(); syncPromptInjectionToST();
+            // 异步触发好友在微信主动发晒礼/感谢/吐槽消息（不阻塞当前按钮）
+            generateWeChatReply(peer, {
+                kind: 'text',
+                text: `（系统触发：你刚拆开用户网购寄给你的快递礼物「${ord.title}」，价值 ${formatMoney(ord.price, st.wallet.currency || '¥')}，简介：${ord.desc || '无'}。请按你的性格主动发 1~2 条微信给用户反馈收礼心情）`,
+            }).then((reply) => {
+                const lines = (reply?.messages || []).filter((m) => m?.text).slice(0, 2);
+                if (!lines.length) lines.push({ text: `刚收到你寄的「${ord.title}」啦，谢谢你！` });
+                lines.forEach((m) => appendChatMessage(peer.norm, { sender: 'npc', kind: 'text', text: m.text, unread: true }));
+                emitDanmakuNotice({ app: 'wechat', title: `${peer.name} 收到礼物`, body: lines[0].text.slice(0, 38), peerNorm: peer.norm });
+            }).catch(() => {
+                appendChatMessage(peer.norm, { sender: 'npc', kind: 'text', text: `快递收到了！你寄的「${ord.title}」我拆开看了，真有心。`, unread: true });
+                emitDanmakuNotice({ app: 'wechat', title: `${peer.name} 收到礼物`, body: `拆开了你寄的「${ord.title}」`, peerNorm: peer.norm });
+            });
+            return { order: ord, giftDelivered: true, peerName: peer.name };
+        }
+        saveChatState(); syncPromptInjectionToST();
+        return { order: ord, giftDelivered: true, peerName: ord.giftToName };
+    }
+    ord.traces.unshift({ time: tStr, text: `已凭取件码 ${ord.pickupCode || '本人'} 签收并收入背包` });
     const bag = upsertBackpackItem({ name: ord.title, qtyDelta: 1, desc: ord.desc || `购自 ${ord.shop}`, estimatedPrice: ord.price, source: ord.platform });
     ord.bagItemId = bag?.id || '';
     recordPendingStoryEvent(`取回了快递「${ord.title}」并放入背包`, {
@@ -243,6 +293,7 @@ export async function summonXianyuBuyers(listingId) {
         sh.chats[chatKey] = [{ sender: 'peer', text: String(b?.message || `老板，${offer} 出不出？`).trim(), time: st.worldTime.time || '09:00', deal: offer }];
         added.push(buyer);
     }
+    if (added.length) bumpAppBadge('xianyu', added.length);
     saveChatState();
     return added;
 }
@@ -283,14 +334,15 @@ export async function runProactiveCommerceEvent() {
     if (inTransit) {
         stepOrderLogistics(inTransit.id);
         const stage = LOGISTICS_STEPS[inTransit.statusIdx];
+        const isXy = inTransit.platform === 'xianyu';
         const body = inTransit.statusIdx === 4 ? `「${inTransit.title}」已到站，取件码 ${inTransit.pickupCode}` : `「${inTransit.title}」物流更新：${stage}`;
-        return { app: 'taobao', title: '淘宝物流提醒', body };
+        return { app: isXy ? 'xianyu' : 'taobao', subView: isXy ? 'bought' : 'orders', title: isXy ? '闲鱼物流提醒' : '淘宝物流提醒', body };
     }
     const activeListing = sh.xyListings.find((x) => x.status === 'active');
     if (activeListing) {
         const added = await summonXianyuBuyers(activeListing.id);
         const first = added[0];
-        if (first) return { app: 'xianyu', title: `闲鱼 · ${first.name}`, body: `咨询「${activeListing.name}」，出价 ${formatMoney(first.offer, st.wallet.currency || '¥')}` };
+        if (first) return { app: 'xianyu', subView: 'mine', title: `闲鱼 · ${first.name}`, body: `咨询「${activeListing.name}」，出价 ${formatMoney(first.offer, st.wallet.currency || '¥')}` };
     }
     return null;
 }

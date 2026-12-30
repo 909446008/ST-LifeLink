@@ -6,6 +6,7 @@ import { getSTContext, uid } from './utils.js';
 import { getChatState, saveChatState, recordPendingStoryEvent } from './storage.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { registerDayAdvanceHook } from './world-clock.js';
+import { bumpAppBadge } from './badges.js';
 
 export const LOGISTICS_STEPS = ['已下单', '已发货', '运输中', '派件中', '待取件', '已签收'];
 
@@ -56,6 +57,8 @@ export function upsertAddress(partial, chatId = '') {
             receiver: String(partial.receiver || existing.receiver).trim(),
             phone: String(partial.phone || existing.phone).trim(),
             detail: String(partial.detail || existing.detail).trim(),
+            giftPeerNorm: partial.giftPeerNorm !== undefined ? String(partial.giftPeerNorm || '') : (existing.giftPeerNorm || ''),
+            giftPeerName: partial.giftPeerName !== undefined ? String(partial.giftPeerName || '') : (existing.giftPeerName || ''),
             isDefault: Boolean(partial.isDefault ?? existing.isDefault),
         });
     } else {
@@ -65,6 +68,8 @@ export function upsertAddress(partial, chatId = '') {
             receiver: String(partial.receiver || getSTContext()?.name1 || '我').trim(),
             phone: String(partial.phone || '138****0000').trim(),
             detail: String(partial.detail || '').trim(),
+            giftPeerNorm: String(partial.giftPeerNorm || ''),
+            giftPeerName: String(partial.giftPeerName || ''),
             isDefault: sh.addresses.length === 0 || Boolean(partial.isDefault),
         });
     }
@@ -92,7 +97,9 @@ export function advanceOneOrderStep(order, timeStr) {
     else if (order.statusIdx === 3) note = '快递员正在派送途中';
     else if (order.statusIdx === 4) {
         if (!order.pickupCode) order.pickupCode = makePickupCode();
-        note = `已存入「${order.addressSnapshot?.label || '驿站'}」，取件码 ${order.pickupCode}`;
+        note = order.giftToName
+            ? `礼物已送达「${order.giftToName}」所在驿站，待对方查收`
+            : `已存入「${order.addressSnapshot?.label || '驿站'}」，取件码 ${order.pickupCode}`;
     }
     order.traces = order.traces || [];
     order.traces.unshift({ time: timeStr, text: note });
@@ -111,7 +118,11 @@ registerDayAdvanceHook((st, nextDate) => {
                 moved++;
                 if (ord.statusIdx === 4) {
                     arrived++;
-                    recordPendingStoryEvent(`快递「${ord.title}」已到站待取，取件码 ${ord.pickupCode}`, { type: 'commerce', tier: 'core' });
+                    bumpAppBadge(ord.platform === 'xianyu' ? 'xianyu' : 'taobao', 1);
+                    recordPendingStoryEvent(
+                        ord.giftToName ? `寄给${ord.giftToName}的礼物「${ord.title}」已送达` : `快递「${ord.title}」已到站待取，取件码 ${ord.pickupCode}`,
+                        { type: 'commerce', tier: 'core' },
+                    );
                 }
             }
         }

@@ -8,6 +8,7 @@ import { runLifeLinkAi } from './ai-router.js';
 import { renderPromptMessages } from './prompts.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { buildWorldContextSnippet } from './life-engine.js';
+import { bumpAppBadge } from './badges.js';
 
 function normalizeTimeStr(raw) {
     const m = String(raw || '').match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
@@ -115,6 +116,7 @@ export async function planDaysWithAI({ dates = [], focus = '', includeTodos = tr
 
     if (addedCount === 0) throw new Error('未能解析出可保存的日程条目');
     st.calendar.sort((a, b) => `${a.date} ${a.time || '99:99'}`.localeCompare(`${b.date} ${b.time || '99:99'}`));
+    if (dateSet.has(st.worldTime?.date)) bumpAppBadge('calendar');
     recordPendingStoryEvent(`在日历安排了行程（${summaryParts.slice(0, 3).join('；')}）`, {
         type: 'calendar',
         tier: 'core',

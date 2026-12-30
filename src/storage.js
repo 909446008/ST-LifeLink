@@ -167,6 +167,7 @@ export function appendChatMessage(norm, msg, chatId = '') {
         durationSec: Number(msg.durationSec) || 0,
         amount: Number(msg.amount) || 0,
         transferStatus: msg.transferStatus || '', // pending | accepted | rejected
+        card: msg.card || null, // share_card | pay_request 分享/代付卡片载荷
         time: msg.time || st.worldTime.time || '12:00',
         unread: Boolean(msg.unread),
     };

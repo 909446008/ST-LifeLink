@@ -10,6 +10,7 @@ import { generateTiebaFeed, generateTiebaReplies } from './community-engine.js';
 import { openFormDialog, openImageLightbox } from './ui-dialog.js';
 import { svgIcon } from './ui-icons.js';
 import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
+import { openShareToWeChatDialog } from './share-to-wechat.js';
 
 let activePostId = '';
 let onlyAuthor = false;
@@ -34,7 +35,7 @@ function mountPostPhoto(box, post, rerender, notify) {
     }
 }
 
-export function renderTiebaApp(root, { rerender, notify }) {
+export function renderTiebaApp(root, { rerender, notify, openWeChatWith }) {
     const st = getChatState();
     const tb = st.tieba;
     const userName = getSTContext()?.name1 || '我';
@@ -49,7 +50,10 @@ export function renderTiebaApp(root, { rerender, notify }) {
                         <button type="button" class="ll-btn-xs" id="ll-tb-back">${svgIcon('chevLeft', 14)}返回</button>
                         <b style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(curPost.title)}</b>
                     </div>
-                    <button type="button" class="ll-btn-xs ${onlyAuthor ? 'll-btn-pri' : ''}" id="ll-tb-only">只看楼主</button>
+                    <div style="display:flex; gap:5px; flex:0 0 auto;">
+                        <button type="button" class="ll-btn-xs" id="ll-tb-share">转发</button>
+                        <button type="button" class="ll-btn-xs ${onlyAuthor ? 'll-btn-pri' : ''}" id="ll-tb-only">只看楼主</button>
+                    </div>
                 </div>
                 <div class="ll-pane">
                     <div class="ll-mom-card">
@@ -68,6 +72,10 @@ export function renderTiebaApp(root, { rerender, notify }) {
         mountPostPhoto(root.querySelector('#ll-tb-pimg'), curPost, rerender, notify);
         root.querySelector('#ll-tb-back').onclick = () => { activePostId = ''; onlyAuthor = false; rerender(); };
         root.querySelector('#ll-tb-only').onclick = () => { onlyAuthor = !onlyAuthor; rerender(); };
+        root.querySelector('#ll-tb-share').onclick = () => openShareToWeChatDialog({
+            source: 'tieba', title: curPost.title, subtitle: `${curPost.bar} · ${curPost.author}`, desc: curPost.content,
+            allowPayForMe: false, openWeChatWith, rerender, notify,
+        });
         const sendRep = async () => {
             const inp = root.querySelector('#ll-tb-rin'); const txt = inp.value.trim(); if (!txt) return;
             inp.value = ''; curPost.replies.push({ id: uid('tbr'), author: userName, text: txt, time: st.worldTime.time }); saveChatState(); rerender();

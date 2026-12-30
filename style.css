@@ -999,3 +999,54 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-pickup-box span { font-size: 11px; color: var(--ll-muted); margin-left: auto; }
 .ll-trace-line { font-size: 11.5px; color: var(--ll-muted); line-height: 1.45; padding: 5px 8px; border-radius: 8px; background: var(--ll-sub); }
 .ll-deal-tag { margin-top: 4px; font-size: 11px; font-weight: 700; color: #f97316; }
+
+/* v2.4.0 弹幕单行悬停暂停与关闭 + 微信代付申请卡 / 来源分享卡 / 礼物与代付徽章 */
+.ll-dm-pill.is-barrage { padding: 6px 14px; max-width: 460px; white-space: nowrap; }
+.ll-dm-pill.is-barrage:hover { animation-play-state: paused; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1.5px var(--dm-accent, #3b82f6); }
+.ll-dm-inline { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-dm-x {
+    border: none; background: transparent; color: inherit; opacity: 0.48; cursor: pointer;
+    font-size: 14px; line-height: 1; padding: 2px 4px; flex: 0 0 auto;
+}
+.ll-dm-x:hover { opacity: 1; }
+
+.ll-chip-gift { background: rgba(236, 72, 153, 0.16); color: #f472b6; border-color: rgba(236, 72, 153, 0.32); }
+.ll-chip-paid { background: rgba(34, 197, 94, 0.16); color: #4ade80; border-color: rgba(34, 197, 94, 0.32); }
+.is-light .ll-chip-gift { color: #db2777; }
+.is-light .ll-chip-paid { color: #15803d; }
+
+.ll-pay-card {
+    width: 236px; max-width: 100%; border-radius: 14px; overflow: hidden; color: #fff;
+    background: linear-gradient(135deg, #f97316, #ea580c);
+    box-shadow: 0 6px 20px rgba(234, 88, 12, 0.28);
+}
+.ll-pay-card.is-paid { background: linear-gradient(135deg, #10b981, #059669); box-shadow: 0 6px 20px rgba(5, 150, 105, 0.26); }
+.ll-pay-card.is-refused { background: linear-gradient(135deg, #64748b, #475569); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22); }
+.ll-pay-top { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px 4px; font-size: 11px; opacity: 0.92; }
+.ll-pay-st { padding: 1.5px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.22); font-weight: 700; }
+.ll-pay-title { padding: 2px 12px; font-size: 13px; font-weight: 700; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ll-pay-price { padding: 2px 12px 6px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.ll-pay-note { padding: 0 12px 7px; font-size: 11.5px; opacity: 0.9; line-height: 1.4; }
+.ll-pay-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 7px 12px; background: rgba(0, 0, 0, 0.18); font-size: 11px;
+}
+#ll-overlay .ll-pay-act {
+    border: none; background: rgba(255, 255, 255, 0.92); color: #0f172a; font-weight: 700;
+    font-size: 11px; padding: 3px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+}
+
+.ll-share-card {
+    width: 236px; max-width: 100%; padding: 10px 12px; border-radius: 13px;
+    background: var(--ll-card); border: 1px solid var(--ll-border); border-left: 3.5px solid #f97316;
+    display: flex; flex-direction: column; gap: 4px;
+}
+.ll-share-card.src-xianyu { border-left-color: #d97706; }
+.ll-share-card.src-tieba { border-left-color: #6366f1; }
+.ll-share-card.src-douyin { border-left-color: #ec4899; }
+.ll-share-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--ll-muted); }
+.ll-share-src { font-weight: 700; }
+.ll-share-price { color: #f97316; font-size: 13px; }
+.ll-share-title { font-size: 13px; font-weight: 700; line-height: 1.35; }
+.ll-share-desc { font-size: 11.5px; color: var(--ll-muted); line-height: 1.45; }
+.ll-share-note { font-size: 12px; padding-top: 5px; margin-top: 2px; border-top: 1px solid var(--ll-border-soft); }

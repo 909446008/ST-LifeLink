@@ -1,8 +1,8 @@
 /**
- * ST-LifeLink · 三端悬浮轻弹幕 / 通知流播报（不打开手机也能实时收到，点击直达对应应用/聊天）
+ * ST-LifeLink · 三端悬浮轻弹幕 / 通知流播报（悬停暂停、可手叉、精准跳子页）
  * - 手机端：顶部灵动岛下方轻盈滑出胶囊（最多 2 条）
  * - 平板端：右上角磨砂通知栈（最多 3 条）
- * - 电脑端：右上角通知栈 或 顶部慢速飘屏弹幕（二选一，样式随酒馆明暗主题且高对比防糊背景）
+ * - 电脑端：右上角通知栈 或 顶部单行飘屏弹幕（悬停即停方便点击直达）
  */
 
 import { escapeHtml, detectRealDeviceType, isMobileViewport } from './utils.js';
@@ -16,7 +16,8 @@ const APP_BADGE = {
     tieba: { label: '贴吧', color: '#6366f1' },
     douyin: { label: '抖音', color: '#ec4899' },
     taobao: { label: '淘宝', color: '#ea580c' },
-    xianyu: { label: '闲鱼', color: '#eab308' },
+    xianyu: { label: '闲鱼', color: '#d97706' },
+    calendar: { label: '日历', color: '#ef4444' },
     commerce: { label: '商城', color: '#f97316' },
 };
 
@@ -36,7 +37,10 @@ function resolveDisplayMode() {
 }
 
 function ensureHost(mode, style) {
-    const id = style === 'barrage' && mode === 'desktop' ? 'll-dm-barrage-host' : 'll-dm-toast-host';
+    const isBarrage = style === 'barrage' && mode === 'desktop';
+    const id = isBarrage ? 'll-dm-barrage-host' : 'll-dm-toast-host';
+    const otherId = isBarrage ? 'll-dm-toast-host' : 'll-dm-barrage-host';
+    document.getElementById(otherId)?.remove();
     let host = document.getElementById(id);
     if (!host) {
         host = document.createElement('div');
@@ -45,7 +49,7 @@ function ensureHost(mode, style) {
     }
     const isLight = getEffectiveThemeMode() === 'light';
     const useHost = (getSettings().panelSkinMode || 'host') !== 'builtin';
-    host.className = `${id === 'll-dm-barrage-host' ? 'll-dm-barrage-host' : 'll-dm-toast-host'} is-${mode} ${isLight ? 'is-light' : ''} ${useHost ? 'is-host-skin' : ''}`;
+    host.className = `${id} is-${mode} ${isLight ? 'is-light' : ''} ${useHost ? 'is-host-skin' : ''}`;
     return host;
 }
 
@@ -63,14 +67,16 @@ export function emitDanmakuNotice({ app = 'wechat', title = '新动态', body = 
     const host = ensureHost(mode, style);
     const meta = APP_BADGE[appKey];
 
-    const item = document.createElement('button');
-    item.type = 'button';
+    const item = document.createElement('div');
+    item.setAttribute('role', 'button');
     item.className = style === 'barrage' ? 'll-dm-pill is-barrage' : 'll-dm-pill is-toast';
     item.style.setProperty('--dm-accent', meta.color);
-    item.innerHTML = `
-        <span class="ll-dm-tag">${escapeHtml(meta.label)}</span>
-        <span class="ll-dm-copy"><b>${escapeHtml(title)}</b><i>${escapeHtml(body)}</i></span>
-    `;
+    item.innerHTML = style === 'barrage'
+        ? `<span class="ll-dm-tag">${escapeHtml(meta.label)}</span><span class="ll-dm-inline"><b>${escapeHtml(title)}</b>：${escapeHtml(body)}</span>`
+        : `<span class="ll-dm-tag">${escapeHtml(meta.label)}</span><span class="ll-dm-copy"><b>${escapeHtml(title)}</b><i>${escapeHtml(body)}</i></span><button type="button" class="ll-dm-x" aria-label="关闭">×</button>`;
+
+    const closeBtn = item.querySelector('.ll-dm-x');
+    if (closeBtn) closeBtn.onclick = (e) => { e.stopPropagation(); item.remove(); };
     item.onclick = (e) => {
         e.stopPropagation();
         item.remove();
@@ -79,18 +85,22 @@ export function emitDanmakuNotice({ app = 'wechat', title = '新动态', body = 
 
     if (style === 'barrage') {
         const lane = (laneSeed++) % 3;
-        item.style.top = `${14 + lane * 42}px`;
+        item.style.top = `${14 + lane * 44}px`;
         host.appendChild(item);
-        setTimeout(() => item.remove(), 9200);
+        item.addEventListener('animationend', () => item.remove());
     } else {
         const maxItems = mode === 'phone' ? 2 : 3;
         while (host.children.length >= maxItems) host.firstElementChild?.remove();
         host.appendChild(item);
         requestAnimationFrame(() => item.classList.add('is-in'));
-        setTimeout(() => {
-            item.classList.remove('is-in');
-            setTimeout(() => item.remove(), 260);
-        }, 4200);
+        let timer = null;
+        const scheduleClose = (ms = 4400) => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => { item.classList.remove('is-in'); setTimeout(() => item.remove(), 260); }, ms);
+        };
+        item.addEventListener('mouseenter', () => { if (timer) clearTimeout(timer); });
+        item.addEventListener('mouseleave', () => scheduleClose(1800));
+        scheduleClose();
     }
     return true;
 }
