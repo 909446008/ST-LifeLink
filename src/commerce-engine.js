@@ -196,6 +196,10 @@ export function listItemToXianyu({ bagItemId, price, desc = '' }) {
     const sh = getShopState();
     const bag = st.backpack.find((x) => x.id === bagItemId && x.qty > 0 && x.status !== 'sold');
     if (!bag) throw new Error('背包中找不到该物品');
+    const activeListed = sh.xyListings.filter((x) => x.bagItemId === bag.id && x.status === 'active').length;
+    if (activeListed >= (Number(bag.qty) || 1)) {
+        throw new Error(`「${bag.name}」可用数量 (${bag.qty}) 已全部在售中，请勿重复挂单`);
+    }
     const listing = {
         id: uid('xyl'),
         bagItemId: bag.id,
@@ -251,8 +255,17 @@ export function acceptXianyuOffer(listingId, buyerId, finalPrice = null) {
     if (!l) throw new Error('宝贝已售出或下架');
     const b = l.buyers.find((x) => x.id === buyerId);
     const pay = Math.max(1, Math.round((Number(finalPrice ?? b?.offer ?? l.price) || l.price) * 100) / 100);
-    const bag = st.backpack.find((x) => x.id === l.bagItemId && x.qty > 0);
-    if (bag) { bag.qty = Math.max(0, bag.qty - 1); if (bag.qty === 0) bag.status = 'sold'; }
+    const bag = st.backpack.find((x) => x.id === l.bagItemId && x.qty > 0 && x.status !== 'sold');
+    if (!bag) {
+        l.status = 'off';
+        saveChatState();
+        throw new Error('背包中已无该物品，挂单已自动下架');
+    }
+    bag.qty = Math.max(0, bag.qty - 1);
+    if (bag.qty === 0) {
+        bag.status = 'sold';
+        sh.xyListings.forEach((x) => { if (x.id !== l.id && x.bagItemId === bag.id && x.status === 'active') x.status = 'off'; });
+    }
     l.status = 'sold'; l.soldPrice = pay; l.soldTo = b?.name || '闲鱼买家';
     const r = adjustWallet(pay, `闲鱼回血 · ${l.name}`, { peer: l.soldTo, source: 'xianyu' });
     if (r.ok) tryDirectWriteMvuBalance(r.balance);

@@ -43,7 +43,7 @@ export function buildQuestWidgetHtml(st, variant = 'phone') {
     return `
         <div class="ll-widget-card ll-quest-widget is-${variant}">
             <div class="ll-qw-head">
-                <span class="ll-wid-date">委托任务${active.length ? ` (${active.length})` : ''}</span>
+                <span class="ll-wid-date">${variant === 'desktop' ? (active.length ? `进行中 ${active.length} 项` : '暂无进行中委托') : `委托任务${active.length ? ` (${active.length})` : ''}`}</span>
                 <button type="button" class="ll-btn-xs" data-qa="new">接委托</button>
             </div>
             <div class="ll-qw-list">${itemsHtml}</div>

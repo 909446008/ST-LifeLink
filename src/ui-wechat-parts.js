@@ -32,9 +32,9 @@ export function getLifeLinkAvatarGlyph(rawName = '') {
     const cjk = s.match(/[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\uAC00-\uD7AF]/u);
     if (cjk) return cjk[0];
     const words = s.split(/[\s._-]+/).filter((w) => /[A-Za-z0-9]/.test(w));
-    if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
-    const alnum = s.match(/[A-Za-z0-9]{1,2}/);
-    return alnum ? alnum[0].toUpperCase() : s.slice(0, 1);
+    if (words.length >= 2) return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+    if (words.length === 1) return words[0][0].toUpperCase();
+    return s.slice(0, 1);
 }
 
 export function mountAvatarEl(el, ref, fallbackName = '?') {

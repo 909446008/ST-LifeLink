@@ -12,7 +12,7 @@ import {
 } from './commerce-engine.js';
 
 let tbTab = 'shop'; // shop | orders | addr
-let xyTab = 'market'; // market | mine
+let xyTab = 'market'; // market | mine | bought
 let tbKeyword = '';
 let xyKeyword = '';
 let activeChatCtx = null; // { backApp, chatKey, role, title, item, price, floorPrice, onDeal }
@@ -68,10 +68,12 @@ function renderCommerceChatPane(root, ctx, { rerender, notify }) {
         if (!txt) return;
         inp.value = ''; sendBtn.disabled = true; sendBtn.textContent = '…';
         try {
-            await sendCommerceChat({
+            const r = await sendCommerceChat({
                 chatKey: ctx.chatKey, role: ctx.role, itemTitle: ctx.item,
                 price: ctx.price, floorPrice: ctx.floorPrice, text: txt,
             });
+            if (r?.deal > 0 && typeof ctx.onOfferUpdate === 'function') ctx.onOfferUpdate(r.deal);
+            if (r?.leave) notify('对方似乎不太想继续谈了');
             rerender();
         } catch (err) {
             notify(`发送失败：${err.message}`, 'error');
@@ -87,6 +89,10 @@ async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
     const sh = getShopState();
     const cur = st.wallet.currency || '¥';
     const pay = dealPrice || item.price;
+    if (!st.wallet.initialized && (Number(st.wallet.balance) || 0) < pay) {
+        notify('零钱尚未推演，请先打开「钱包背包」点击 AI 推演或手动记账', 'error');
+        return;
+    }
     const addrs = sh.addresses;
     const def = getDefaultAddress();
     const res = await openFormDialog({
@@ -104,11 +110,70 @@ async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
         placeShopOrder({ platform, item, addressId: res.addr, dealPrice: pay });
         notify(`已下单「${item.title}」`);
         if (platform === 'taobao') tbTab = 'orders';
+        else xyTab = 'bought';
         rerender();
     } catch (err) { notify(err.message, 'error'); }
 }
 
-export function renderTaobaoApp(root, { rerender, notify }) {
+function renderOrdersList(body, orders, { backApp, cur, rerender, notify }) {
+    if (!orders.length) {
+        body.innerHTML = `<div class="ll-empty-sm">${backApp === 'xianyu' ? '还没有在闲鱼买过东西' : '暂无订单，先去逛逛吧'}</div>`;
+        return;
+    }
+    orders.forEach((ord) => {
+        const stage = LOGISTICS_STEPS[ord.statusIdx] || '已签收';
+        const card = document.createElement('div'); card.className = 'll-card-col';
+        const platTag = ord.platform === 'xianyu' ? '<span class="ll-chip">闲鱼</span>' : '';
+        const asBadge = ord.afterSale
+            ? `<span class="ll-chip">${ord.afterSale.status === 'returned' ? '已退货退款' : (ord.afterSale.status === 'exchanged' ? '已换货' : '售后被拒')}</span>`
+            : '';
+        card.innerHTML = `
+            <div class="ll-pane-head">
+                <div class="ll-row-title"><b>${escapeHtml(ord.title)}</b>${platTag}</div>
+                <div style="display:flex; gap:4px; align-items:center;">${asBadge}<span class="ll-chip">${escapeHtml(stage)}</span></div>
+            </div>
+            <small class="ll-muted">${escapeHtml(ord.shop)} · 实付 ${escapeHtml(formatMoney(ord.price, cur))}${ord.addressSnapshot ? ` · ${escapeHtml(ord.addressSnapshot.label)}` : ''}</small>
+            ${ord.pickupCode && ord.statusIdx === 4 ? `<div class="ll-pickup-box">取件码 <b>${escapeHtml(ord.pickupCode)}</b><span>凭码签收自动入背包</span></div>` : ''}
+            ${ord.traces?.[0] ? `<div class="ll-trace-line">${escapeHtml(ord.traces[0].time)} · ${escapeHtml(ord.traces[0].text)}</div>` : ''}
+            ${ord.afterSale?.reply ? `<div class="ll-trace-line">售后回复：${escapeHtml(ord.afterSale.reply)}</div>` : ''}
+            <div class="ll-row-acts" style="flex-wrap:wrap;">
+                ${ord.statusIdx < 4 && ord.afterSale?.status !== 'returned' ? '<button type="button" class="ll-btn-xs" data-a="step">推进物流</button>' : ''}
+                ${ord.statusIdx === 4 && ord.afterSale?.status !== 'returned' ? '<button type="button" class="ll-btn-xs ll-btn-pri" data-a="pick">取件签收</button>' : ''}
+                <button type="button" class="ll-btn-xs" data-a="chat">${ord.platform === 'xianyu' ? '联系卖家' : '联系商家'}</button>
+                ${(!ord.afterSale || ord.afterSale.status === 'rejected') ? '<button type="button" class="ll-btn-xs" data-a="as">退换货</button>' : ''}
+            </div>
+        `;
+        const stepBtn = card.querySelector('[data-a="step"]');
+        if (stepBtn) stepBtn.onclick = () => { stepOrderLogistics(ord.id); rerender(); };
+        const pickBtn = card.querySelector('[data-a="pick"]');
+        if (pickBtn) pickBtn.onclick = () => { confirmOrderPickup(ord.id); notify(`「${ord.title}」已签收并放入背包`); rerender(); };
+        card.querySelector('[data-a="chat"]').onclick = () => {
+            activeChatCtx = { backApp, chatKey: `ord_${ord.id}`, role: `${ord.platform === 'xianyu' ? '闲鱼卖家' : '店铺客服'}「${ord.shop}」`, title: ord.shop, item: ord.title, price: ord.price, floorPrice: ord.price };
+            rerender();
+        };
+        const asBtn = card.querySelector('[data-a="as"]');
+        if (asBtn) asBtn.onclick = async () => {
+            const res = await openFormDialog({
+                title: `申请售后 · ${ord.title}`,
+                fields: [
+                    { name: 'kind', label: '售后类型', type: 'select', value: 'return', options: [{ value: 'return', label: '退货退款（退钱删物）' }, { value: 'exchange', label: '换货（更换同价新品）' }] },
+                    { name: 'reason', label: '申请理由', type: 'textarea', rows: 2, placeholder: '如：尺码不合、有瑕疵、拍错了', required: true },
+                ],
+                submitText: '提交审核',
+            });
+            if (!res) return;
+            asBtn.disabled = true; asBtn.textContent = '审核中…';
+            try {
+                const r = await applyAfterSale({ orderId: ord.id, kind: res.kind, reason: res.reason });
+                notify(r.approve ? `售后通过：${r.reply}` : `商家拒绝：${r.reply}`, r.approve ? 'info' : 'error');
+                rerender();
+            } catch (err) { notify(`申请失败：${err.message}`, 'error'); asBtn.disabled = false; asBtn.textContent = '退换货'; }
+        };
+        body.appendChild(card);
+    });
+}
+
+export function renderTaobaoApp(root, { rerender, notify, openApp }) {
     if (activeChatCtx?.backApp === 'taobao') { renderCommerceChatPane(root, activeChatCtx, { rerender, notify }); return; }
     const st = getChatState();
     const sh = getShopState();
@@ -123,12 +188,13 @@ export function renderTaobaoApp(root, { rerender, notify }) {
                     <button type="button" class="ll-stab ${tbTab === 'orders' ? 'active' : ''}" data-t="orders">订单${pendingCnt ? ` (${pendingCnt})` : ''}</button>
                     <button type="button" class="ll-stab ${tbTab === 'addr' ? 'active' : ''}" data-t="addr">地址</button>
                 </div>
-                <span class="ll-chip">余额 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, cur)) : '未推演'}</span>
+                <button type="button" class="ll-chip" id="ll-tb-bal" style="cursor:pointer;" title="打开钱包背包">余额 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, cur)) : '未推演'}</button>
             </div>
             <div class="ll-pane" id="ll-tb-body"></div>
         </div>
     `;
     root.querySelectorAll('[data-t]').forEach((b) => { b.onclick = () => { tbTab = b.dataset.t; rerender(); }; });
+    root.querySelector('#ll-tb-bal').onclick = () => openApp?.('wallet');
     const body = root.querySelector('#ll-tb-body');
 
     if (tbTab === 'shop') {
@@ -179,57 +245,7 @@ export function renderTaobaoApp(root, { rerender, notify }) {
     }
 
     if (tbTab === 'orders') {
-        if (!sh.tbOrders.length) { body.innerHTML = '<div class="ll-empty-sm">暂无订单，先去逛逛吧</div>'; return; }
-        sh.tbOrders.forEach((ord) => {
-            const stage = LOGISTICS_STEPS[ord.statusIdx] || '已签收';
-            const card = document.createElement('div'); card.className = 'll-card-col';
-            const asBadge = ord.afterSale
-                ? `<span class="ll-chip">${ord.afterSale.status === 'returned' ? '已退货退款' : (ord.afterSale.status === 'exchanged' ? '已换货' : '售后被拒')}</span>`
-                : '';
-            card.innerHTML = `
-                <div class="ll-pane-head">
-                    <b>${escapeHtml(ord.title)}</b>
-                    <div style="display:flex; gap:4px; align-items:center;">${asBadge}<span class="ll-chip">${escapeHtml(stage)}</span></div>
-                </div>
-                <small class="ll-muted">${escapeHtml(ord.shop)} · 实付 ${escapeHtml(formatMoney(ord.price, cur))}${ord.addressSnapshot ? ` · ${escapeHtml(ord.addressSnapshot.label)}` : ''}</small>
-                ${ord.pickupCode && ord.statusIdx === 4 ? `<div class="ll-pickup-box">取件码 <b>${escapeHtml(ord.pickupCode)}</b><span>凭码签收自动入背包</span></div>` : ''}
-                ${ord.traces?.[0] ? `<div class="ll-trace-line">${escapeHtml(ord.traces[0].time)} · ${escapeHtml(ord.traces[0].text)}</div>` : ''}
-                ${ord.afterSale?.reply ? `<div class="ll-trace-line">售后回复：${escapeHtml(ord.afterSale.reply)}</div>` : ''}
-                <div class="ll-row-acts" style="flex-wrap:wrap;">
-                    ${ord.statusIdx < 4 && ord.afterSale?.status !== 'returned' ? '<button type="button" class="ll-btn-xs" data-a="step">推进物流</button>' : ''}
-                    ${ord.statusIdx === 4 && ord.afterSale?.status !== 'returned' ? '<button type="button" class="ll-btn-xs ll-btn-pri" data-a="pick">取件签收</button>' : ''}
-                    <button type="button" class="ll-btn-xs" data-a="chat">联系商家</button>
-                    ${(!ord.afterSale || ord.afterSale.status === 'rejected') ? '<button type="button" class="ll-btn-xs" data-a="as">退换货</button>' : ''}
-                </div>
-            `;
-            const stepBtn = card.querySelector('[data-a="step"]');
-            if (stepBtn) stepBtn.onclick = () => { stepOrderLogistics(ord.id); rerender(); };
-            const pickBtn = card.querySelector('[data-a="pick"]');
-            if (pickBtn) pickBtn.onclick = () => { confirmOrderPickup(ord.id); notify(`「${ord.title}」已签收并放入背包`); rerender(); };
-            card.querySelector('[data-a="chat"]').onclick = () => {
-                activeChatCtx = { backApp: 'taobao', chatKey: `ord_${ord.id}`, role: `店铺「${ord.shop}」客服`, title: ord.shop, item: ord.title, price: ord.price, floorPrice: ord.price };
-                rerender();
-            };
-            const asBtn = card.querySelector('[data-a="as"]');
-            if (asBtn) asBtn.onclick = async () => {
-                const res = await openFormDialog({
-                    title: `申请售后 · ${ord.title}`,
-                    fields: [
-                        { name: 'kind', label: '售后类型', type: 'select', value: 'return', options: [{ value: 'return', label: '退货退款（退钱删物）' }, { value: 'exchange', label: '换货（更换同价新品）' }] },
-                        { name: 'reason', label: '申请理由', type: 'textarea', rows: 2, placeholder: '如：尺码不合、有瑕疵、拍错了', required: true },
-                    ],
-                    submitText: '提交审核',
-                });
-                if (!res) return;
-                asBtn.disabled = true; asBtn.textContent = '审核中…';
-                try {
-                    const r = await applyAfterSale({ orderId: ord.id, kind: res.kind, reason: res.reason });
-                    notify(r.approve ? `售后通过：${r.reply}` : `商家拒绝：${r.reply}`, r.approve ? 'info' : 'error');
-                    rerender();
-                } catch (err) { notify(`申请失败：${err.message}`, 'error'); asBtn.disabled = false; asBtn.textContent = '退换货'; }
-            };
-            body.appendChild(card);
-        });
+        renderOrdersList(body, sh.tbOrders, { backApp: 'taobao', cur, rerender, notify });
         return;
     }
 
@@ -268,15 +284,18 @@ export function renderXianyuApp(root, { rerender, notify }) {
     const sh = getShopState();
     const cur = st.wallet.currency || '¥';
     const activeCnt = sh.xyListings.filter((l) => l.status === 'active').length;
+    const xyOrders = sh.tbOrders.filter((o) => o.platform === 'xianyu');
+    const boughtPending = xyOrders.filter((o) => o.statusIdx < 5 && o.afterSale?.status !== 'returned').length;
 
     root.innerHTML = `
         <div class="ll-pane" style="padding:0; gap:0; overflow:hidden;">
             <div class="ll-chat-head">
                 <div class="ll-sub-tabs" style="border:none; padding:0;">
                     <button type="button" class="ll-stab ${xyTab === 'market' ? 'active' : ''}" data-x="market">淘二手</button>
-                    <button type="button" class="ll-stab ${xyTab === 'mine' ? 'active' : ''}" data-x="mine">我发布的${activeCnt ? ` (${activeCnt})` : ''}</button>
+                    <button type="button" class="ll-stab ${xyTab === 'mine' ? 'active' : ''}" data-x="mine">卖出的${activeCnt ? ` (${activeCnt})` : ''}</button>
+                    <button type="button" class="ll-stab ${xyTab === 'bought' ? 'active' : ''}" data-x="bought">买到的${boughtPending ? ` (${boughtPending})` : ''}</button>
                 </div>
-                <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-xy-sell">挂背包闲置</button>
+                <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-xy-sell">挂闲置</button>
             </div>
             <div class="ll-pane" id="ll-xy-body"></div>
         </div>
@@ -295,11 +314,17 @@ export function renderXianyuApp(root, { rerender, notify }) {
             submitText: '上架闲鱼',
         });
         if (!res || !Number.isFinite(res.price) || res.price <= 0) return;
-        listItemToXianyu({ bagItemId: res.id, price: res.price, desc: res.desc });
-        xyTab = 'mine'; notify('已发布到闲鱼'); rerender();
+        try {
+            listItemToXianyu({ bagItemId: res.id, price: res.price, desc: res.desc });
+            xyTab = 'mine'; notify('已发布到闲鱼'); rerender();
+        } catch (err) { notify(err.message, 'error'); }
     };
 
     const body = root.querySelector('#ll-xy-body');
+    if (xyTab === 'bought') {
+        renderOrdersList(body, xyOrders, { backApp: 'xianyu', cur, rerender, notify });
+        return;
+    }
     if (xyTab === 'market') {
         body.innerHTML = `
             <div class="ll-shop-search">
@@ -386,15 +411,21 @@ export function renderXianyuApp(root, { rerender, notify }) {
                 activeChatCtx = {
                     backApp: 'xianyu', chatKey: by.chatKey, role: `想买「${l.name}」的闲鱼买家「${by.name}」（性格：${by.style}，心理上限 ${by.maxPrice}）`,
                     title: by.name, item: l.name, price: l.price, floorPrice: by.maxPrice,
-                    onDeal: (p) => { const r = acceptXianyuOffer(l.id, by.id, p); notify(`已售出回血 ${formatMoney(r.pay, cur)}`); },
+                    onOfferUpdate: (p) => { by.offer = p; saveChatState(); },
+                    onDeal: (p) => {
+                        try { const r = acceptXianyuOffer(l.id, by.id, p); notify(`已售出回血 ${formatMoney(r.pay, cur)}`); }
+                        catch (err) { notify(err.message, 'error'); }
+                    },
                 };
                 rerender();
             };
             const dealBtn = row.querySelector('[data-a="deal"]');
             if (dealBtn) dealBtn.onclick = () => {
-                const r = acceptXianyuOffer(l.id, by.id);
-                notify(`已卖给 ${by.name}，回血 ${formatMoney(r.pay, cur)}`);
-                rerender();
+                try {
+                    const r = acceptXianyuOffer(l.id, by.id);
+                    notify(`已卖给 ${by.name}，回血 ${formatMoney(r.pay, cur)}`);
+                    rerender();
+                } catch (err) { notify(err.message, 'error'); }
             };
             bBox.appendChild(row);
         });

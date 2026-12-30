@@ -56,7 +56,8 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
                     <button type="button" class="ll-btn-xs" id="ll-eco-now">立即推进</button>
                 </div>
             </div>
-            <div class="ll-field ${!p.enabled ? 'is-muted-card' : ''}">
+            <div class="ll-form-grid ${!p.enabled ? 'is-muted-card' : ''}">
+            <div class="ll-field">
                 <span>驱动模式</span>
                 <div class="ll-seg" id="ll-eco-drive">
                     <button type="button" class="${p.driveMode === 'manual' ? 'active' : ''}" data-dm="manual">仅手动</button>
@@ -98,6 +99,7 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
                     }).join('')}
                 </div>
             `}
+            </div>
         </div>
 
         <div class="ll-card-col ll-form-grid">

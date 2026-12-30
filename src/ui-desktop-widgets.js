@@ -111,8 +111,8 @@ export function renderDesktopWidgetsLayer(layerEl, stageEl, { openApp, rerender,
 
     // 1. 时钟与日期组件
     const clockCard = createWidgetCard(stageEl, 'clock', '剧情时钟', store.items.clock, `
-        <div class="ll-dwid-time">${escapeHtml(st.worldTime.time || '')}</div>
-        <div class="ll-dwid-sub">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')} · ${worldTimeSourceLabel(st.worldTime)}</div>
+        <div class="ll-dwid-time" data-dwid-time>${escapeHtml(st.worldTime.time || '')}</div>
+        <div class="ll-dwid-sub" data-dwid-date>${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')} · ${worldTimeSourceLabel(st.worldTime)}</div>
         <div class="ll-dwid-foot">
             <button type="button" class="ll-btn-xs" data-act="nextday">推进一天</button>
             <button type="button" class="ll-btn-xs" data-act="cal">日历</button>
@@ -128,11 +128,11 @@ export function renderDesktopWidgetsLayer(layerEl, stageEl, { openApp, rerender,
 
     // 2. 钱包与背包组件
     const walletCard = createWidgetCard(stageEl, 'wallet', '零钱与背包', store.items.wallet, `
-        <div class="ll-dwid-money">${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, cur)) : '未推演'}</div>
-        <div class="ll-dwid-sub">${st.wallet.originNote ? escapeHtml(st.wallet.originNote) : `背包 ${ownedCount} 件物品`}</div>
+        <div class="ll-dwid-money" data-dwid-money>${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, cur)) : '未推演'}</div>
+        <div class="ll-dwid-sub" data-dwid-wsub>${st.wallet.originNote ? escapeHtml(st.wallet.originNote) : `背包 ${ownedCount} 件物品`}</div>
         <div class="ll-dwid-foot">
             <button type="button" class="ll-btn-xs ll-btn-pri" data-act="roll">${st.wallet.initialized ? '重摇' : 'AI 推演'}</button>
-            <button type="button" class="ll-btn-xs" data-act="open">钱包 (${ownedCount})</button>
+            <button type="button" class="ll-btn-xs" data-act="open" data-dwid-bag>钱包 (${ownedCount})</button>
         </div>
     `, { minW: 220, minH: 128 });
     walletCard.querySelector('[data-act="roll"]').onclick = async (e) => {
@@ -155,4 +155,24 @@ export function renderDesktopWidgetsLayer(layerEl, stageEl, { openApp, rerender,
     const questCard = createWidgetCard(stageEl, 'quest', '委托任务', store.items.quest, buildQuestWidgetHtml(st, 'desktop'), { minW: 268, minH: 168 });
     bindQuestWidgetEvents(questCard, { rerender, notify });
     layerEl.appendChild(questCard);
+}
+
+/**
+ * 窗口内发生消费、收款、推进一天时，原地无闪烁同步底层桌面小组件文字（不重建 DOM）
+ */
+export function syncDesktopWidgetsContent(layerEl) {
+    if (!layerEl) return;
+    const st = getChatState();
+    const cur = st.wallet.currency || '¥';
+    const ownedCount = (st.backpack || []).filter((x) => x.status !== 'sold' && x.qty > 0).length;
+    const tEl = layerEl.querySelector('[data-dwid-time]');
+    if (tEl) tEl.textContent = st.worldTime.time || '';
+    const dEl = layerEl.querySelector('[data-dwid-date]');
+    if (dEl) dEl.textContent = `${st.worldTime.date} ${st.worldTime.weekday || ''} · ${worldTimeSourceLabel(st.worldTime)}`;
+    const mEl = layerEl.querySelector('[data-dwid-money]');
+    if (mEl) mEl.textContent = st.wallet.initialized ? formatMoney(st.wallet.balance, cur) : '未推演';
+    const wsEl = layerEl.querySelector('[data-dwid-wsub]');
+    if (wsEl) wsEl.textContent = st.wallet.originNote ? st.wallet.originNote : `背包 ${ownedCount} 件物品`;
+    const bEl = layerEl.querySelector('[data-dwid-bag]');
+    if (bEl) bEl.textContent = `钱包 (${ownedCount})`;
 }

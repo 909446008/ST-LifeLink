@@ -64,17 +64,32 @@ function buildMonthGridHtml(y, mo, todayStr, events) {
     `;
 }
 
+function normalizeDateInput(raw) {
+    const m = String(raw || '').trim().match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (!m) return '';
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    if (y < 1000 || y > 9999 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return '';
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
 async function openNewEventDialog(st, defaultDate, rerender) {
     const res = await openFormDialog({
         title: '新建日程',
         fields: [
             { name: 'title', label: '日程标题', required: true },
-            { name: 'date', label: '日期', value: defaultDate || st.worldTime.date, required: true },
+            { name: 'date', label: '日期 (YYYY-MM-DD)', value: defaultDate || st.worldTime.date, required: true },
             { name: 'time', label: '时间（可选）', placeholder: '如 19:30' },
             { name: 'rel', label: '相关人物（可选）' },
             { name: 'note', label: '备注（可选）', type: 'textarea', rows: 2 },
         ],
         submitText: '保存',
+        onSubmit: (vals) => {
+            const norm = normalizeDateInput(vals.date);
+            if (!norm) throw new Error('日期格式无效，请使用如 2026-10-12');
+            vals.date = norm;
+        },
     });
     if (!res?.title) return;
     st.calendar.push({
@@ -101,6 +116,15 @@ async function openClockDialog(st, rerender, notify) {
             },
         ],
         submitText: '应用',
+        onSubmit: (vals) => {
+            if (vals.mode === 'device') return;
+            const norm = normalizeDateInput(vals.date);
+            if (!norm) throw new Error('日期格式无效，请使用如 2026-10-12');
+            const tm = String(vals.time || '').trim().match(/^([01]?\d|2[0-3])[:：]([0-5]\d)$/);
+            if (!tm) throw new Error('时间格式无效，请使用如 09:30');
+            vals.date = norm;
+            vals.time = `${String(Number(tm[1])).padStart(2, '0')}:${tm[2]}`;
+        },
     });
     if (!res) return;
     if (res.mode === 'device') {
@@ -112,6 +136,7 @@ async function openClockDialog(st, rerender, notify) {
         st.worldTime.weekday = weekdayOf(res.date) || st.worldTime.weekday;
         st.worldTime.time = res.time;
         st.worldTime.source = 'manual';
+        viewYear = 0; viewMonth = 0;
         notify(`时钟已设为 ${res.date} ${res.time}`);
     }
     saveChatState(); rerender();

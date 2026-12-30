@@ -9,7 +9,7 @@ import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
 import { svgIcon } from './ui-icons.js';
 import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
 import { setDanmakuJumpHandler, emitDanmakuNotice } from './ui-danmaku.js';
-import { renderDesktopWidgetsLayer } from './ui-desktop-widgets.js';
+import { renderDesktopWidgetsLayer, syncDesktopWidgetsContent } from './ui-desktop-widgets.js';
 import { stopTtsPlayback, getBubbleBridge, fetchIndependentVoiceBlob } from './bridge-client.js';
 import { closeActiveCustomSelect } from './ui-select.js';
 import { renderWeChatApp } from './ui-wechat.js';
@@ -162,8 +162,9 @@ function syncShellChromeOnly() {
     }
     const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
     if (qBtn && mode === 'desktop') {
-        const qCount = (st.quests || []).filter((q) => q.status === 'active').length;
-        qBtn.textContent = qCount > 0 ? `委托 ${qCount}` : '委托';
+        qBtn.textContent = '组件';
+        qBtn.classList.toggle('active', getSettings().desktopWidgets?.visible !== false);
+        syncDesktopWidgetsContent(overlayEl.querySelector('#ll-mac-widgets'));
     }
     updateFabBadge();
 }
@@ -372,7 +373,7 @@ function registerGlobalAppHooks() {
     });
     registerVoiceSynthesizer(async (text, contact) => {
         const bridge = getBubbleBridge?.();
-        if (bridge?.tts && typeof bridge.tts.speak === 'function') return `bridge_${Date.now().toString(36)}`;
+        if (bridge?.tts && typeof bridge.tts.speak === 'function') return '';
         return await fetchIndependentVoiceBlob(text, { gender: contact?.gender || 'unknown' });
     });
 }
@@ -380,13 +381,14 @@ function registerGlobalAppHooks() {
 export function openLifeLinkShell(target = '') {
     syncContactsFromBubbleBridge();
     registerGlobalAppHooks();
+    const isExplicitHome = target === '' || (target && typeof target === 'object' && target.app === '');
     const opts = typeof target === 'string' ? { app: target } : (target || {});
     if (opts.peerNorm) activePeerNorm = opts.peerNorm;
     if (opts.subView) wechatSubView = opts.subView;
     if (opts.app) {
         if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(APPS.find((a) => a.id === opts.app) || APPS[0]);
         else activeApp = opts.app;
-    } else if (target && typeof target === 'object' && opts.app === '') {
+    } else if (isExplicitHome) {
         if (getEffectiveShellMode() === 'desktop') desktopQuestOpen = true;
         else activeApp = '';
     }
