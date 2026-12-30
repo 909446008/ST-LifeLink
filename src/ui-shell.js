@@ -10,7 +10,7 @@ import { svgIcon } from './ui-icons.js';
 import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
 import { setDanmakuJumpHandler, emitDanmakuNotice } from './ui-danmaku.js';
 import { renderDesktopWidgetsLayer } from './ui-desktop-widgets.js';
-import { stopTtsPlayback } from './bridge-client.js';
+import { stopTtsPlayback, getBubbleBridge, fetchIndependentVoiceBlob } from './bridge-client.js';
 import { closeActiveCustomSelect } from './ui-select.js';
 import { renderWeChatApp } from './ui-wechat.js';
 import { renderQqApp } from './ui-qq.js';
@@ -21,6 +21,7 @@ import { renderCalendarApp, renderNotesApp, renderBagWalletApp } from './ui-life
 import { renderTaobaoApp, renderXianyuApp } from './ui-commerce.js';
 import { renderSettingsApp } from './ui-settings.js';
 import { refreshLiveWorldTime } from './world-clock.js';
+import { registerAppOpener, registerVoiceSynthesizer } from './app-registry.js';
 import {
     snapshotScrollPositions,
     restoreScrollPositions,
@@ -352,8 +353,33 @@ export function renderShellContent() {
     updateFabBadge();
 }
 
+// 全局跨应用跳转与语音合成钩子（只注册一次，避免重复绑定）
+let appHooksRegistered = false;
+function registerGlobalAppHooks() {
+    if (appHooksRegistered) return;
+    appHooksRegistered = true;
+    registerAppOpener((appId) => {
+        const meta = APPS.find((a) => a.id === appId);
+        if (!meta) return false;
+        if (overlayEl) {
+            if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(meta, overlayEl.querySelector('#ll-stage')?.getBoundingClientRect());
+            else activeApp = appId;
+            renderShellContent();
+        } else {
+            openLifeLinkShell(appId);
+        }
+        return true;
+    });
+    registerVoiceSynthesizer(async (text, contact) => {
+        const bridge = getBubbleBridge?.();
+        if (bridge?.tts && typeof bridge.tts.speak === 'function') return `bridge_${Date.now().toString(36)}`;
+        return await fetchIndependentVoiceBlob(text, { gender: contact?.gender || 'unknown' });
+    });
+}
+
 export function openLifeLinkShell(target = '') {
     syncContactsFromBubbleBridge();
+    registerGlobalAppHooks();
     const opts = typeof target === 'string' ? { app: target } : (target || {});
     if (opts.peerNorm) activePeerNorm = opts.peerNorm;
     if (opts.subView) wechatSubView = opts.subView;

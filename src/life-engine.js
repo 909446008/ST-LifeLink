@@ -88,7 +88,7 @@ export async function generateQuest({ replaceId = '' } = {}) {
         id: uid('qst'),
         title: String(p.title || '完成今日生活小委托').trim().slice(0, 32),
         desc: String(p.desc || '结合当前境况主动推进一件小事。').trim().slice(0, 120),
-        targetApp: ['wechat', 'tieba', 'douyin', 'wallet'].includes(p.targetApp) ? p.targetApp : 'general',
+        targetApp: ['wechat', 'tieba', 'douyin', 'wallet', 'taobao', 'xianyu', 'calendar'].includes(p.targetApp) ? p.targetApp : 'general',
         rewardMoney: Math.max(0, Math.round(Number(p.rewardMoney) || 0)),
         rewardItem: p.rewardItem?.name ? { name: String(p.rewardItem.name).trim(), desc: String(p.rewardItem.desc || '').trim(), price: Math.max(0, Number(p.rewardItem.price) || 0) } : null,
         rewardAffectionPeer: String(p.rewardAffectionPeer || '').trim(),

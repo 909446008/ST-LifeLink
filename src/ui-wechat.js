@@ -9,6 +9,7 @@ import { getBridgeCharacterAvatars, speakViaTts, enqueueViaTts, stopTtsPlayback 
 import { syncPromptInjectionToST } from './story-sync.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { generateWeChatReply, generateMomentPost, generateMomentComment } from './wechat-engine.js';
+import { synthesizeVoiceForMessage } from './app-registry.js';
 import { mountAvatarEl, applyBubbleSkinToMessage, collectStickerFromMessage } from './ui-wechat-parts.js';
 import { mountChatComposer } from './ui-chat-composer.js';
 import { openFormDialog, openImageLightbox } from './ui-dialog.js';
@@ -211,13 +212,15 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
                     const hit = peerAvs.find((a) => a.moodName.includes(it.mood) || it.mood?.includes(a.moodName)) || peerAvs[0];
                     appendChatMessage(contact.norm, { sender: 'npc', kind: 'sticker', sticker: { ref: hit?.ref || peerAvRef, originCharacter: contact.name, mood: it.mood || hit?.moodName || '日常', caption: it.caption || it.mood || '' } });
                     lines.push(`[表情:${it.caption || it.mood}]`);
-                } else if (it.kind === 'voice') {
-                    appendChatMessage(contact.norm, { sender: 'npc', kind: 'voice', text: it.text });
-                    lines.push(`[语音:${it.text}]`);
                 } else {
                     const sent = appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: it.text });
                     lines.push(it.text);
-                    if (getSettings().chatAutoTts && it.text) {
+                    if (it.kind === 'voice') {
+                        // NPC 发语音条：预先合成并持久化，点击即播，不重复烧接口
+                        sent.kind = 'voice';
+                        try { sent.audioId = await synthesizeVoiceForMessage(it.text, contact) || ''; } catch { sent.audioId = ''; }
+                        saveChatState();
+                    } else if (getSettings().chatAutoTts && it.text) {
                         enqueueViaTts({ name: contact.name, gender: contact.gender || 'unknown', text: it.text }, { maxQueue: 4 });
                     }
                     if (it.recall && sent) {

@@ -28,7 +28,7 @@ export function setTabletSplitAppId(appId) {
 export function renderTabletHome(stage, dock, { st, apps, unread, appIconHtml, openApp, rerender, notify }) {
     menuOpen = false;
     switcherOpen = false;
-    const dockIds = new Set(['wechat', 'qq', 'tieba', 'douyin', 'settings']);
+    const dockIds = new Set(['wechat', 'qq', 'tieba', 'douyin', 'taobao', 'xianyu', 'settings']);
     const dockApps = apps.filter((a) => dockIds.has(a.id));
 
     dock.style.display = 'flex';

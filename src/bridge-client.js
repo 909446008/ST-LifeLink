@@ -98,6 +98,32 @@ function releaseTempAudioUrl() {
     }
 }
 
+/**
+ * 请求独立 TTS 接口合成一段语音并以 audioId 持久化到 IndexedDB（不自动播放）
+ * @returns {Promise<string>} audioId，失败时返回空串
+ */
+export async function fetchIndependentVoiceBlob(text, { gender = 'unknown' } = {}) {
+    const clean = String(text || '').trim();
+    const s = getSettings();
+    const apiUrl = String(s.ttsApiUrl || '').trim();
+    if (!clean || !apiUrl) return '';
+    const voice = gender === 'male' ? (s.ttsMaleVoice || 'zh-CN-YunxiNeural') : (s.ttsFemaleVoice || 'zh-CN-XiaoxiaoNeural');
+    const headers = { 'Content-Type': 'application/json' };
+    if ((s.ttsApiKey || '').trim()) headers.Authorization = `Bearer ${s.ttsApiKey.trim()}`;
+    const res = await fetch(apiUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
+    });
+    if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+    const blob = await res.blob();
+    if (!blob || blob.size < 200) throw new Error('TTS 返回音频为空');
+    const audioId = `tts_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const url = await saveVoiceBlob(audioId, blob);
+    if (!url) return '';
+    return audioId;
+}
+
 export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId = '', onStart = null, onEnd = null, onError = null } = {}) {
     const clean = String(text || '').trim();
     if (!clean && !audioId) { onError?.(new Error('文本为空')); return false; }

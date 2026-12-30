@@ -4,6 +4,8 @@
 
 import { escapeHtml, formatMoney } from './utils.js';
 import { generateQuest, completeQuest, abandonQuest } from './life-engine.js';
+import { openAppByName } from './app-registry.js';
+import { getChatState } from './storage.js';
 
 function formatRewardText(q, currency) {
     const parts = [];
@@ -30,6 +32,7 @@ export function buildQuestWidgetHtml(st, variant = 'phone') {
                 ${variant !== 'phone' || shown.length === 1 ? `<div class="ll-qw-desc">${escapeHtml(q.desc)}</div>` : ''}
                 <div class="ll-qw-acts">
                     <button type="button" class="ll-btn-xs ll-btn-pri" data-qa="done" data-qid="${q.id}">领奖</button>
+                    ${['wechat', 'taobao', 'xianyu', 'calendar', 'wallet', 'tieba', 'douyin'].includes(q.targetApp) ? `<button type="button" class="ll-btn-xs" data-qa="go" data-qid="${q.id}">去${{ wechat: '微信', taobao: '淘宝', xianyu: '闲鱼', calendar: '日历', wallet: '钱包', tieba: '贴吧', douyin: '抖音' }[q.targetApp]}</button>` : ''}
                     <button type="button" class="ll-btn-xs" data-qa="roll" data-qid="${q.id}">重摇</button>
                     <button type="button" class="ll-btn-xs ll-btn-danger" data-qa="drop" data-qid="${q.id}">放弃</button>
                 </div>
@@ -65,6 +68,11 @@ export function bindQuestWidgetEvents(root, { rerender, notify }) {
                 abandonQuest(qid);
                 notify?.('已放弃该委托');
                 rerender?.();
+                return;
+            }
+            if (act === 'go') {
+                const q = (getChatState().quests || []).find((x) => x.id === qid);
+                if (q?.targetApp && !openAppByName(q.targetApp)) notify?.('该应用暂不可用');
                 return;
             }
             const orig = btn.textContent;
