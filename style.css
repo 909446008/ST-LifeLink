@@ -511,6 +511,7 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
     .ll-mode-phone .ll-shell { width: 100% !important; height: 100dvh !important; max-height: 100dvh; border-radius: 0; border: none; }
     .ll-shell-rz { display: none; }
     .ll-menubar { cursor: default; padding: 8px 12px; }
+    #ll-overlay .ll-input, #ll-overlay .ll-select, .ll-dlg-mask .ll-input, .ll-dlg-mask .ll-select { font-size: 16px; }
 }
 
 /* v2.1.0 新增：内置轻表单弹窗、图片灯箱、朋友圈封面与占位生图卡、贴吧横幅、沉浸抖音、真月历网格、iOS 灵动岛 */

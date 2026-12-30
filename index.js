@@ -11,8 +11,83 @@ import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanne
 import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.1.1';
+const ASSET_VERSION = '2.1.2';
 let initialized = false;
+let lastViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
+let resizeTimer = null;
+let focusFlushTimer = null;
+let pendingResizeRerender = false;
+let pendingDeferredRerender = false;
+
+function isLifeLinkInputFocused() {
+    if (typeof document === 'undefined') return false;
+    const el = document.activeElement;
+    if (!el || !el.closest?.('#ll-overlay, .ll-dlg-mask')) return false;
+    if (el.isContentEditable) return true;
+    const tag = (el.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (tag === 'INPUT') {
+        const type = String(el.type || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden'].includes(type);
+    }
+    return false;
+}
+
+function hasSignificantWidthChange(prevW, curW) {
+    const crossedBreak = (prevW <= 760) !== (curW <= 760) || (prevW < 1080) !== (curW < 1080);
+    return crossedBreak || Math.abs(curW - prevW) >= 16;
+}
+
+function safeRerenderShell() {
+    if (!document.getElementById('ll-overlay')) return;
+    if (isLifeLinkInputFocused()) {
+        pendingDeferredRerender = true;
+        updateFabBadge();
+        return;
+    }
+    renderShellContent();
+}
+
+function handleViewportResize() {
+    const curWidth = window.innerWidth;
+    if (!hasSignificantWidthChange(lastViewportWidth, curWidth)) return;
+    if (isLifeLinkInputFocused()) {
+        pendingResizeRerender = true;
+        return;
+    }
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        const nextWidth = window.innerWidth;
+        if (!hasSignificantWidthChange(lastViewportWidth, nextWidth)) return;
+        if (isLifeLinkInputFocused()) {
+            pendingResizeRerender = true;
+            return;
+        }
+        lastViewportWidth = nextWidth;
+        if (document.getElementById('ll-overlay')) renderShellContent();
+    }, 120);
+}
+
+function handleFocusOut() {
+    if (!pendingResizeRerender && !pendingDeferredRerender) return;
+    if (focusFlushTimer) clearTimeout(focusFlushTimer);
+    focusFlushTimer = setTimeout(() => {
+        focusFlushTimer = null;
+        if (isLifeLinkInputFocused()) return;
+        const needResize = pendingResizeRerender;
+        const needDeferred = pendingDeferredRerender;
+        pendingResizeRerender = false;
+        pendingDeferredRerender = false;
+        if (!document.getElementById('ll-overlay')) return;
+        if (needResize && hasSignificantWidthChange(lastViewportWidth, window.innerWidth)) {
+            lastViewportWidth = window.innerWidth;
+            renderShellContent();
+            return;
+        }
+        if (needDeferred) renderShellContent();
+    }, 180);
+}
 
 function ensureFreshStylesheet() {
     try {
@@ -54,46 +129,50 @@ function bindHostEvents() {
     const ctx = getSTContext();
     const es = ctx?.eventSource;
     const et = ctx?.eventTypes || ctx?.event_types;
-    if (!es || !et) return;
 
-    if (et.GENERATION_STARTED) {
-        es.on(et.GENERATION_STARTED, () => {
-            syncPromptInjectionToST();
-        });
-    }
-    if (et.MESSAGE_RECEIVED) {
-        es.on(et.MESSAGE_RECEIVED, () => {
-            markPendingEventsSynced();
-            if (!getSettings().enabled) return;
-            setTimeout(() => {
-                syncFromMvuToLifeLink();
-                if (getSettings().autoSyncFromStory) {
-                    scanStoryFloorAndSync({ onNotify: showPhoneBanner })
-                        .then(() => { renderShellContent(); updateFabBadge(); })
-                        .catch(() => {});
-                } else {
-                    renderShellContent();
-                }
-            }, 600);
-        });
-    }
-    if (et.CHAT_CHANGED) {
-        es.on(et.CHAT_CHANGED, () => {
-            setTimeout(() => {
-                syncContactsFromBubbleBridge();
-                syncFromMvuToLifeLink();
+    if (es && et) {
+        if (et.GENERATION_STARTED) {
+            es.on(et.GENERATION_STARTED, () => {
                 syncPromptInjectionToST();
-                renderShellContent();
-                updateFabBadge();
-            }, 350);
-        });
+            });
+        }
+        if (et.MESSAGE_RECEIVED) {
+            es.on(et.MESSAGE_RECEIVED, () => {
+                markPendingEventsSynced();
+                if (!getSettings().enabled) return;
+                setTimeout(() => {
+                    syncFromMvuToLifeLink();
+                    if (getSettings().autoSyncFromStory) {
+                        scanStoryFloorAndSync({ onNotify: showPhoneBanner })
+                            .then(() => { safeRerenderShell(); updateFabBadge(); })
+                            .catch(() => {});
+                    } else {
+                        safeRerenderShell();
+                    }
+                }, 600);
+            });
+        }
+        if (et.CHAT_CHANGED) {
+            es.on(et.CHAT_CHANGED, () => {
+                setTimeout(() => {
+                    pendingResizeRerender = false;
+                    pendingDeferredRerender = false;
+                    syncContactsFromBubbleBridge();
+                    syncFromMvuToLifeLink();
+                    syncPromptInjectionToST();
+                    renderShellContent();
+                    updateFabBadge();
+                }, 350);
+            });
+        }
     }
 
     window.addEventListener('stbs:bridge-ready', () => {
         syncContactsFromBubbleBridge();
-        renderShellContent();
+        safeRerenderShell();
     });
-    window.addEventListener('resize', () => renderShellContent());
+    window.addEventListener('resize', handleViewportResize);
+    document.addEventListener('focusout', handleFocusOut);
 }
 
 function bootstrap() {

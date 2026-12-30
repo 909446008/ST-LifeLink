@@ -12,8 +12,10 @@ import {
 } from './prompts.js';
 
 let selectedTaskId = PROMPT_TASKS[0].id;
+let promptSaveTimer = null;
 
 export function renderPromptsSettingsPane(container, { notify }) {
+    const prevScroll = container.scrollTop || 0;
     const taskMeta = PROMPT_TASKS.find((t) => t.id === selectedTaskId) || PROMPT_TASKS[0];
     selectedTaskId = taskMeta.id;
     const entries = getTaskPromptEntries(selectedTaskId);
@@ -72,7 +74,17 @@ export function renderPromptsSettingsPane(container, { notify }) {
         const persist = () => saveTaskPromptEntries(selectedTaskId, entries);
         card.querySelector('.ll-pm-en').onchange = (e) => { entry.enabled = e.target.checked; persist(); card.classList.toggle('is-muted-card', !entry.enabled); };
         card.querySelector('.ll-pm-role').onchange = (e) => { entry.role = e.target.value; persist(); };
-        card.querySelector('.ll-pm-ta').onchange = (e) => { entry.content = e.target.value; persist(); };
+        const ta = card.querySelector('.ll-pm-ta');
+        ta.oninput = (e) => {
+            entry.content = e.target.value;
+            if (promptSaveTimer) clearTimeout(promptSaveTimer);
+            promptSaveTimer = setTimeout(() => { promptSaveTimer = null; persist(); }, 250);
+        };
+        ta.onchange = (e) => {
+            if (promptSaveTimer) { clearTimeout(promptSaveTimer); promptSaveTimer = null; }
+            entry.content = e.target.value;
+            persist();
+        };
         bindSoftConfirm(card.querySelector('.ll-pm-del'), () => {
             entries.splice(idx, 1);
             persist();
@@ -80,4 +92,5 @@ export function renderPromptsSettingsPane(container, { notify }) {
         });
         listEl.appendChild(card);
     });
+    if (prevScroll > 0) container.scrollTop = prevScroll;
 }

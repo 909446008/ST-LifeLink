@@ -15,8 +15,24 @@ import { formatFileSize } from './media-attach.js';
 import { renderPromptsSettingsPane } from './ui-settings-prompts.js';
 
 let activeSettingsTab = 'general'; // general | model | image | prompts | voice
+let liveSaveTimer = null;
+
+function bindLiveField(el, applyFn) {
+    if (!el) return;
+    el.addEventListener('input', () => {
+        applyFn(el.value);
+        if (liveSaveTimer) clearTimeout(liveSaveTimer);
+        liveSaveTimer = setTimeout(() => { liveSaveTimer = null; saveSettings(); }, 250);
+    });
+    el.addEventListener('change', () => {
+        if (liveSaveTimer) { clearTimeout(liveSaveTimer); liveSaveTimer = null; }
+        applyFn(el.value);
+        saveSettings();
+    });
+}
 
 export function renderSettingsApp(root, { rerender, notify }) {
+    const prevBodyScroll = root.querySelector('#ll-set-body')?.scrollTop || 0;
     const s = getSettings();
     root.innerHTML = `
         <div class="ll-set-wrap">
@@ -34,7 +50,13 @@ export function renderSettingsApp(root, { rerender, notify }) {
         b.onclick = () => { activeSettingsTab = b.dataset.st; renderSettingsApp(root, { rerender, notify }); };
     });
     const body = root.querySelector('#ll-set-body');
-    const localRerender = () => renderSettingsApp(root, { rerender, notify });
+    const localRerender = () => {
+        const keepTop = body.scrollTop;
+        renderSettingsApp(root, { rerender, notify });
+        const nextBody = root.querySelector('#ll-set-body');
+        if (nextBody && keepTop > 0) nextBody.scrollTop = keepTop;
+    };
+    if (prevBodyScroll > 0) requestAnimationFrame(() => { body.scrollTop = prevBodyScroll; });
 
     if (activeSettingsTab === 'general') {
         body.innerHTML = `
@@ -125,7 +147,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
                     <div class="ll-status-line" data-st></div>
                 `;
                 const stEl = card.querySelector('[data-st]');
-                card.querySelectorAll('[data-f]').forEach((inp) => { inp.onchange = () => { p[inp.dataset.f] = inp.value.trim(); saveSettings(); }; });
+                card.querySelectorAll('[data-f]').forEach((inp) => { bindLiveField(inp, (v) => { p[inp.dataset.f] = v.trim(); }); });
                 card.querySelector('[data-a="fetch"]').onclick = async () => {
                     stEl.textContent = '正在获取模型列表…'; stEl.className = 'll-status-line';
                     try {
@@ -184,10 +206,10 @@ export function renderSettingsApp(root, { rerender, notify }) {
         body.querySelectorAll('#ll-img-lim button').forEach((b) => { b.onclick = () => { s.autoGenImageLimit = Number(b.dataset.n); saveSettings(); localRerender(); }; });
         const bpSel = body.querySelector('#ll-img-bp'); if (bpSel) bpSel.onchange = (e) => { s.bridgeImageProfileId = e.target.value; saveSettings(); };
         const eSel = body.querySelector('#ll-img-eng'); if (eSel) eSel.onchange = (e) => { ind.engine = e.target.value; saveSettings(); };
-        const uIn = body.querySelector('#ll-img-url'); if (uIn) uIn.onchange = (e) => { ind.apiUrl = e.target.value.trim(); saveSettings(); };
-        const kIn = body.querySelector('#ll-img-key'); if (kIn) kIn.onchange = (e) => { ind.apiKey = e.target.value.trim(); saveSettings(); };
-        const mIn = body.querySelector('#ll-img-mod'); if (mIn) mIn.onchange = (e) => { ind.model = e.target.value.trim(); saveSettings(); };
-        const stIn = body.querySelector('#ll-img-stp'); if (stIn) stIn.onchange = (e) => { ind.steps = Math.max(1, Number(e.target.value) || 4); saveSettings(); };
+        bindLiveField(body.querySelector('#ll-img-url'), (v) => { ind.apiUrl = v.trim(); });
+        bindLiveField(body.querySelector('#ll-img-key'), (v) => { ind.apiKey = v.trim(); });
+        bindLiveField(body.querySelector('#ll-img-mod'), (v) => { ind.model = v.trim(); });
+        bindLiveField(body.querySelector('#ll-img-stp'), (v) => { ind.steps = Math.max(1, Number(v) || 4); });
         const imgStat = body.querySelector('#ll-img-stat');
         const refreshImgStat = () => getMediaCacheStats().then((i) => { if (imgStat) imgStat.textContent = `本地配图缓存：${i.count} 张 · ${formatFileSize(i.bytes)}`; });
         refreshImgStat();
@@ -244,8 +266,8 @@ export function renderSettingsApp(root, { rerender, notify }) {
     const stLine = body.querySelector('#ll-tts-status');
     body.querySelectorAll('#ll-s-ttsmode button').forEach((b) => { b.onclick = () => { s.ttsMode = b.dataset.tm; saveSettings(); localRerender(); }; });
     body.querySelectorAll('.ll-tts-pre').forEach((b) => { b.onclick = () => { s.ttsApiUrl = b.dataset.u; saveSettings(); localRerender(); }; });
-    const tu = body.querySelector('#ll-s-ttsurl'); if (tu) tu.onchange = (e) => { s.ttsApiUrl = e.target.value.trim(); saveSettings(); };
-    const tk = body.querySelector('#ll-s-ttskey'); if (tk) tk.onchange = (e) => { s.ttsApiKey = e.target.value.trim(); saveSettings(); };
+    bindLiveField(body.querySelector('#ll-s-ttsurl'), (v) => { s.ttsApiUrl = v.trim(); });
+    bindLiveField(body.querySelector('#ll-s-ttskey'), (v) => { s.ttsApiKey = v.trim(); });
     body.querySelector('#ll-s-ttsstop').onclick = () => { stopTtsPlayback(); stLine.textContent = '已停止'; stLine.className = 'll-status-line'; };
     body.querySelector('#ll-s-ttstest').onclick = () => {
         const t0 = performance.now(); stLine.textContent = '请求语音中…'; stLine.className = 'll-status-line';
@@ -258,9 +280,9 @@ export function renderSettingsApp(root, { rerender, notify }) {
     };
     body.querySelectorAll('#ll-s-stteng button').forEach((b) => { b.onclick = () => { s.sttEngine = b.dataset.se; saveSettings(); localRerender(); }; });
     body.querySelectorAll('.ll-stt-pre').forEach((b) => { b.onclick = () => { s.sttApiUrl = b.dataset.u; s.sttModel = b.dataset.m; saveSettings(); localRerender(); }; });
-    const su = body.querySelector('#ll-s-stturl'); if (su) su.onchange = (e) => { s.sttApiUrl = e.target.value.trim(); saveSettings(); };
-    const sm = body.querySelector('#ll-s-sttmod'); if (sm) sm.onchange = (e) => { s.sttModel = e.target.value.trim(); saveSettings(); };
-    const sk = body.querySelector('#ll-s-sttkey'); if (sk) sk.onchange = (e) => { s.sttApiKey = e.target.value.trim(); saveSettings(); };
+    bindLiveField(body.querySelector('#ll-s-stturl'), (v) => { s.sttApiUrl = v.trim(); });
+    bindLiveField(body.querySelector('#ll-s-sttmod'), (v) => { s.sttModel = v.trim(); });
+    bindLiveField(body.querySelector('#ll-s-sttkey'), (v) => { s.sttApiKey = v.trim(); });
     const audStat = body.querySelector('#ll-s-audstat');
     const refreshAud = () => getVoiceCacheStats().then((i) => { if (audStat) audStat.textContent = `本地语音缓存：${i.count} 条 · ${formatFileSize(i.bytes)}`; });
     refreshAud();
@@ -276,5 +298,5 @@ export function renderSettingsApp(root, { rerender, notify }) {
         finally { b.disabled = false; b.textContent = '扫描最新楼层'; }
     };
     body.querySelector('#ll-s-mvu-now').onclick = () => { const r = syncFromMvuToLifeLink(); notify(r.synced ? `MVU 同步 ${r.changes} 项` : '未检测到 MVU 变量'); localRerender(); };
-    body.querySelectorAll('.ll-mvu-in').forEach((inp) => { inp.onchange = () => { s.mvuPathOverrides[inp.dataset.k] = inp.value.trim(); saveSettings(); }; });
+    body.querySelectorAll('.ll-mvu-in').forEach((inp) => { bindLiveField(inp, (v) => { s.mvuPathOverrides[inp.dataset.k] = v.trim(); }); });
 }
