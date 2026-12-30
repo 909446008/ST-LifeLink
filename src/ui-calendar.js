@@ -161,7 +161,7 @@ function renderDayDetail(root, st, ds, { rerender, notify }) {
             <div class="ll-day-hero">
                 <small>${isToday ? '今天 · ' : ''}${escapeHtml(weekdayOf(ds))}</small>
                 <b>${escapeHtml(ds)}</b>
-                <div class="ll-day-tagline">${meta.tagline ? escapeHtml(meta.tagline) : '点击「AI 排这一天」结合当前剧情与待办生成今日行程。'}</div>
+                <div class="ll-day-tagline">${meta.tagline ? escapeHtml(meta.tagline) : '暂无当日备注'}</div>
             </div>
             <div class="ll-sec-title">日程时间轴 (${events.length})</div>
             <div class="ll-timeline" id="ll-day-tl"></div>
@@ -186,7 +186,7 @@ function renderDayDetail(root, st, ds, { rerender, notify }) {
 
     const tl = root.querySelector('#ll-day-tl');
     if (!events.length) {
-        tl.innerHTML = '<div class="ll-empty-sm">这一天还是空的，点右上角「AI 排这一天」或「新建日程」</div>';
+        tl.innerHTML = '<div class="ll-empty-sm">当日暂无日程</div>';
     } else {
         events.forEach((ev) => {
             const item = document.createElement('div');
@@ -233,7 +233,7 @@ function renderDayDetail(root, st, ds, { rerender, notify }) {
             row.querySelector('button').onclick = () => {
                 n.dueDate = ds;
                 st.calendar.push({ id: uid('cal'), date: ds, time: '', title: n.title, note: n.content || '', relatedName: '', noteId: n.id, done: false, source: 'user' });
-                saveChatState(); notify(`已将「${n.title}」排入 ${ds}`); rerender();
+                saveChatState(); notify(`已排入 ${ds}`); rerender();
             };
             todoBox.appendChild(row);
         });
@@ -328,7 +328,7 @@ export function renderCalendarApp(root, { rerender, notify }) {
     };
 
     const listEl = root.querySelector('#ll-cal-list');
-    if (!monthEvents.length) { listEl.innerHTML = '<div class="ll-empty-sm">本月暂无日程，点「AI 排程」选中几天即可一键规划</div>'; return; }
+    if (!monthEvents.length) { listEl.innerHTML = '<div class="ll-empty-sm">本月暂无日程</div>'; return; }
     monthEvents.forEach((ev) => {
         const row = document.createElement('div');
         row.className = `ll-card-row ${ev.done ? 'is-done' : ''}`;

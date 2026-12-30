@@ -60,7 +60,7 @@ export function renderDouyinApp(root, { rerender, notify, openWeChatWith }) {
             </div>
         `;
         const dmBox = body.querySelector('#ll-dy-dm');
-        if (!room.danmaku?.length) dmBox.innerHTML = '<div class="ll-empty-sm">点「来一波弹幕」或发弹幕开播，开启弹幕朗读后将按观众声线排队播报</div>';
+        if (!room.danmaku?.length) dmBox.innerHTML = '<div class="ll-empty-sm">暂无弹幕</div>';
         else { dmBox.innerHTML = room.danmaku.slice(-30).map((d) => `<div class="ll-dm-line"><b>${escapeHtml(d.user)}：</b><span>${escapeHtml(d.text)}</span></div>`).join(''); dmBox.scrollTop = dmBox.scrollHeight; }
         const pushBatch = (list) => {
             room.danmaku = [...(room.danmaku || []), ...list].slice(-60);
@@ -100,7 +100,7 @@ export function renderDouyinApp(root, { rerender, notify, openWeChatWith }) {
     };
 
     const list = dy.videos || [];
-    if (!list.length) { body.innerHTML = '<div class="ll-empty">暂无推荐视频，点右上角「刷推荐」开始刷同城吃瓜</div>'; return; }
+    if (!list.length) { body.innerHTML = '<div class="ll-empty">暂无推荐视频</div>'; return; }
     const idx = Math.max(0, Math.min(list.length - 1, Number(dy.activeIdx) || 0));
     const v = list[idx];
 

@@ -47,7 +47,7 @@ export function renderNotesApp(root, { rerender, notify }) {
         const planBtn = row.querySelector('[data-a="plan"]');
         if (planBtn) planBtn.onclick = async () => {
             const res = await openFormDialog({
-                title: `安排「${n.title}」到日历`,
+                title: `排入日历 · ${n.title}`,
                 fields: [
                     { name: 'date', label: '日期 (YYYY-MM-DD)', value: n.dueDate || st.worldTime.date, required: true },
                     { name: 'time', label: '时间（可选）', placeholder: '如 14:00' },
@@ -136,7 +136,7 @@ export function renderBagWalletApp(root, { rerender, notify, openApp }) {
     };
 
     const bagEl = root.querySelector('#ll-bag-list');
-    if (!owned.length) bagEl.innerHTML = '<div class="ll-empty-sm">背包空空如也</div>';
+    if (!owned.length) bagEl.innerHTML = '<div class="ll-empty-sm">暂无物品</div>';
     else owned.forEach((it) => {
         const p = it.customPrice ?? it.estimatedPrice;
         const row = document.createElement('div'); row.className = 'll-card-row';
@@ -153,13 +153,13 @@ export function renderBagWalletApp(root, { rerender, notify, openApp }) {
             if (!res || !Number.isFinite(res.price) || res.price <= 0) return;
             try {
                 listItemToXianyu({ bagItemId: it.id, price: res.price, desc: res.desc });
-                notify(`「${it.name}」已挂上闲鱼`);
+                notify('已上架闲鱼');
                 if (typeof openApp === 'function') openApp('xianyu');
                 else rerender();
             } catch (err) { notify(err.message, 'error'); }
         };
         row.querySelector('[data-a="price"]').onclick = async () => {
-            const res = await openFormDialog({ title: `修改「${it.name}」拟售价格`, fields: [{ name: 'v', label: `价格 (${cur})`, type: 'number', value: String(p || 0), required: true }], submitText: '保存' });
+            const res = await openFormDialog({ title: `修改估价 · ${it.name}`, fields: [{ name: 'v', label: `价格 (${cur})`, type: 'number', value: String(p || 0), required: true }], submitText: '保存' });
             if (res && Number.isFinite(res.v) && res.v >= 0) { it.customPrice = res.v; saveChatState(); rerender(); }
         };
         row.querySelector('[data-a="use"]').onclick = () => {

@@ -106,7 +106,7 @@ export function renderStickerDrawer(container, { peerContact, userName, onPick }
     container.innerHTML = '';
     const items = collectAvailableStickers(peerContact, userName);
     if (items.length === 0) {
-        container.innerHTML = '<div class="ll-empty-sm">暂无情绪表情包（在 BubbleSkin 配好情绪头像或收藏 NPC 表情后即可使用）</div>';
+        container.innerHTML = '<div class="ll-empty-sm">暂无表情包</div>';
         return;
     }
     const grid = document.createElement('div');
@@ -135,5 +135,5 @@ export function collectStickerFromMessage(msg, peerName, notify) {
         mood: msg.sticker.mood || '',
         caption: msg.sticker.caption || msg.sticker.mood || '表情',
     });
-    if (saved && notify) notify(`已收藏「${saved.originCharacter}」的表情包`);
+    if (saved && notify) notify('已收藏表情包');
 }

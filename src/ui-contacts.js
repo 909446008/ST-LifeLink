@@ -83,7 +83,7 @@ export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
 
     const listEl = root.querySelector('#ll-ct-list');
     if (others.length === 0) {
-        listEl.innerHTML = '<div class="ll-empty-sm">暂无联系人，可点击右上角添加或扫描正楼自动收录</div>';
+        listEl.innerHTML = '<div class="ll-empty-sm">暂无联系人</div>';
         return;
     }
 
@@ -101,7 +101,7 @@ export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
                         <span class="ll-chip">好感 ${c.affection ?? 50}</span>
                         ${c.status === 'blocked' ? '<span class="ll-tag-red">已拉黑</span>' : (c.status === 'discovered' ? '<span class="ll-chip">未加好友</span>' : '')}
                     </div>
-                    <small>${escapeHtml(c.relation || '暂无关系备注')}</small>
+                    <small>${escapeHtml(c.relation || '未设置关系')}</small>
                 </div>
                 <div class="ll-row-acts">
                     ${c.status === 'friend' ? '<button type="button" class="ll-btn-xs ll-btn-pri" data-a="chat">发消息</button>' : ''}
@@ -123,7 +123,7 @@ export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
         if (pushBtn && mem) {
             pushBtn.onclick = () => {
                 const ok = pushCharacterInfoToBubbleSkin(c.name, mem);
-                notify(ok ? `已回传「${c.name}」资料至气泡插件` : '回传失败，请检查会话状态');
+                notify(ok ? `已同步 ${c.name} 资料` : '同步失败');
             };
         }
         bindSoftConfirm(card.querySelector('[data-a="del"]'), () => {

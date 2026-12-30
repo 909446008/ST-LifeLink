@@ -67,7 +67,7 @@ export function cancelPayRequest(peerNorm, msgId, { chatId = '', notify = null, 
     saveChatState();
     if (!chatId || getActiveChatId() === chatId) {
         syncPromptInjectionToST();
-        notify?.(`已取消「${c.title}」的代付申请`);
+        notify?.('已取消代付');
         rerender?.();
     }
     return true;
@@ -128,7 +128,7 @@ export async function runPayRequestDecision({ chatId, peerNorm, msgId, rerender 
                         emitDanmakuNotice({
                             app: 'wechat',
                             title: `${peer.name} 已为你代付`,
-                            body: `「${liveCard.title}」(${formatMoney(liveCard.price, cur)}) 已下单`,
+                            body: `${liveCard.title} (${formatMoney(liveCard.price, cur)}) 已下单`,
                             peerNorm: peer.norm,
                         });
                     }

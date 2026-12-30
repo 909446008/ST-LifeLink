@@ -115,7 +115,7 @@ export function renderTiebaApp(root, { rerender, notify, openWeChatWith }) {
     };
     root.querySelector('#ll-tb-new').onclick = async () => {
         const res = await openFormDialog({
-            title: `在「${tb.activeBar}」发帖`,
+            title: `发帖 · ${tb.activeBar}`,
             fields: [
                 { name: 't', label: '帖子标题', required: true },
                 { name: 'c', label: '1楼正文', type: 'textarea', rows: 3, required: true },
@@ -144,7 +144,7 @@ export function renderTiebaApp(root, { rerender, notify, openWeChatWith }) {
     };
 
     const listEl = root.querySelector('#ll-tb-list');
-    if (!barPosts.length) { listEl.innerHTML = '<div class="ll-empty-sm">本吧暂无帖子，点「刷热帖」生成世界观吃瓜帖</div>'; return; }
+    if (!barPosts.length) { listEl.innerHTML = '<div class="ll-empty-sm">暂无帖子</div>'; return; }
     barPosts.forEach((p) => {
         const card = document.createElement('div'); card.className = 'll-mom-card'; card.style.cursor = 'pointer';
         card.innerHTML = `<div class="ll-mom-top"><b>${escapeHtml(p.title)}</b><span>${(p.replies || []).length} 回帖</span></div><div class="ll-mom-txt" style="color:var(--ll-muted); font-size:12px;">${escapeHtml(p.content.slice(0, 80))}</div><div data-media></div><div class="ll-mom-top"><span>${escapeHtml(p.author)}</span><span>赞 ${p.likes || 0}</span></div>`;

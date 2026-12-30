@@ -50,7 +50,7 @@ export function renderPromptsSettingsPane(container, { notify }) {
     };
     bindSoftConfirm(container.querySelector('#ll-pm-reset'), () => {
         resetTaskPromptEntries(selectedTaskId);
-        notify(`已恢复「${taskMeta.label}」默认提示词`);
+        notify('已恢复默认提示词');
         renderPromptsSettingsPane(container, { notify });
     }, { confirmText: '确认恢复' });
 

@@ -60,7 +60,7 @@ function renderCommerceChatPane(root, ctx, { rerender, notify }) {
     if (dealBtn) dealBtn.onclick = () => { ctx.onDeal(lastDeal); activeChatCtx = null; rerender(); };
 
     const feed = root.querySelector('#ll-cc-feed');
-    if (!msgs.length) feed.innerHTML = '<div class="ll-empty-sm">发句消息开始聊吧，闲鱼可以直接砍价</div>';
+    if (!msgs.length) feed.innerHTML = '<div class="ll-empty-sm">暂无聊天记录</div>';
     msgs.forEach((m) => {
         const row = document.createElement('div');
         row.className = `ll-msg-row ${m.sender === 'user' ? 'is-me' : 'is-peer'}`;
@@ -98,7 +98,7 @@ async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
     const cur = st.wallet.currency || '¥';
     const pay = dealPrice || item.price;
     if (!st.wallet.initialized && (Number(st.wallet.balance) || 0) < pay) {
-        notify('零钱尚未推演，请先打开「钱包背包」点击 AI 推演或手动记账', 'error');
+        notify('余额不足，请先前往钱包初始化或记账', 'error');
         return;
     }
     const addrs = sh.addresses;
@@ -125,7 +125,7 @@ async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
     try {
         const gf = res.giftTo ? friends.find((f) => f.norm === res.giftTo) : null;
         placeShopOrder({ platform, item, addressId: res.addr, dealPrice: pay, giftToNorm: gf?.norm || '', giftToName: gf?.name || '' });
-        notify(gf ? `已下单礼物「${item.title}」寄给 ${gf.name}` : `已下单「${item.title}」`);
+        notify(gf ? `已下单，寄给 ${gf.name}` : '下单成功');
         if (platform === 'taobao') tbTab = 'orders';
         else xyTab = 'bought';
         rerender();
@@ -134,7 +134,7 @@ async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
 
 function renderOrdersList(body, orders, { backApp, cur, rerender, notify }) {
     if (!orders.length) {
-        body.innerHTML = `<div class="ll-empty-sm">${backApp === 'xianyu' ? '还没有在闲鱼买过东西' : '暂无订单，先去逛逛吧'}</div>`;
+        body.innerHTML = '<div class="ll-empty-sm">暂无订单</div>';
         return;
     }
     orders.forEach((ord) => {
@@ -167,7 +167,7 @@ function renderOrdersList(body, orders, { backApp, cur, rerender, notify }) {
         const pickBtn = card.querySelector('[data-a="pick"]');
         if (pickBtn) pickBtn.onclick = async () => {
             const r = await confirmOrderPickup(ord.id);
-            notify(r?.giftDelivered ? `${r.peerName} 已签收礼物，正准备给你发微信…` : `「${ord.title}」已签收并放入背包`);
+            notify(r?.giftDelivered ? `${r.peerName} 已签收礼物` : '已签收并存入背包');
             rerender();
         };
         card.querySelector('[data-a="chat"]').onclick = () => {
@@ -225,7 +225,7 @@ export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWit
         body.innerHTML = `
             <div class="ll-shop-search">
                 <input class="ll-input" id="ll-tb-kw" placeholder="搜索想要的商品…" value="${escapeHtml(tbKeyword)}" />
-                <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-tb-go">${sh.tbItems.length ? '重 Roll' : '逛一逛'}</button>
+                <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-tb-go">${sh.tbItems.length ? '换一批' : '逛一逛'}</button>
             </div>
             <div class="ll-shop-grid" id="ll-tb-grid"></div>
         `;
@@ -235,13 +235,13 @@ export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWit
             tbKeyword = kwIn.value.trim();
             goBtn.disabled = true; goBtn.textContent = '加载中…';
             try { await refreshShopFeed('taobao', tbKeyword); rerender(); }
-            catch (err) { notify(`加载失败：${err.message}`, 'error'); goBtn.disabled = false; goBtn.textContent = '重 Roll'; }
+            catch (err) { notify(`加载失败：${err.message}`, 'error'); goBtn.disabled = false; goBtn.textContent = '换一批'; }
         };
         goBtn.onclick = doRefresh;
         kwIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doRefresh(); } };
 
         const grid = body.querySelector('#ll-tb-grid');
-        if (!sh.tbItems.length) { grid.innerHTML = '<div class="ll-empty-sm" style="grid-column:1/-1;">点「逛一逛」按当前剧情刷出商品</div>'; return; }
+        if (!sh.tbItems.length) { grid.innerHTML = '<div class="ll-empty-sm" style="grid-column:1/-1;">暂无商品</div>'; return; }
         sh.tbItems.forEach((it) => {
             const card = document.createElement('div'); card.className = 'll-shop-card';
             card.innerHTML = `
@@ -295,7 +295,7 @@ export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWit
         const f = friends.find((x) => x.norm === res.peer);
         if (!f) return;
         upsertAddress({ label: `送给 ${f.name}`, receiver: f.name, phone: '好友隐私号码', detail: res.detail, giftPeerNorm: f.norm, giftPeerName: f.name, isDefault: false });
-        notify(`已导入「${f.name}」的收件地址`); rerender();
+        notify(`已导入 ${f.name} 的收件地址`); rerender();
     };
     body.querySelector('#ll-addr-add').onclick = async () => {
         const res = await openFormDialog({
@@ -376,7 +376,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
         body.innerHTML = `
             <div class="ll-shop-search">
                 <input class="ll-input" id="ll-xy-kw" placeholder="搜二手好物 / 同城捡漏…" value="${escapeHtml(xyKeyword)}" />
-                <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-xy-go">${sh.xyItems.length ? '重 Roll' : '刷广场'}</button>
+                <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-xy-go">${sh.xyItems.length ? '换一批' : '逛广场'}</button>
             </div>
             <div class="ll-shop-grid" id="ll-xy-grid"></div>
         `;
@@ -386,13 +386,13 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
             xyKeyword = kwIn.value.trim();
             goBtn.disabled = true; goBtn.textContent = '刷新中…';
             try { await refreshShopFeed('xianyu', xyKeyword); rerender(); }
-            catch (err) { notify(`刷新失败：${err.message}`, 'error'); goBtn.disabled = false; goBtn.textContent = '重 Roll'; }
+            catch (err) { notify(`刷新失败：${err.message}`, 'error'); goBtn.disabled = false; goBtn.textContent = '换一批'; }
         };
         goBtn.onclick = doRefresh;
         kwIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doRefresh(); } };
 
         const grid = body.querySelector('#ll-xy-grid');
-        if (!sh.xyItems.length) { grid.innerHTML = '<div class="ll-empty-sm" style="grid-column:1/-1;">点「刷广场」逛同城闲置</div>'; return; }
+        if (!sh.xyItems.length) { grid.innerHTML = '<div class="ll-empty-sm" style="grid-column:1/-1;">暂无闲置商品</div>'; return; }
         sh.xyItems.forEach((it) => {
             const card = document.createElement('div'); card.className = 'll-shop-card';
             card.innerHTML = `
@@ -425,7 +425,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
     }
 
     // 我发布的闲置（改价 / 召买家 / 聊砍价 / 成交回血）
-    if (!sh.xyListings.length) { body.innerHTML = '<div class="ll-empty-sm">还没挂出闲置，点右上角「挂背包闲置」开始回血</div>'; return; }
+    if (!sh.xyListings.length) { body.innerHTML = '<div class="ll-empty-sm">暂无在售商品</div>'; return; }
     sh.xyListings.forEach((l) => {
         const card = document.createElement('div'); card.className = 'll-card-col';
         const stTag = l.status === 'sold' ? `已售出 ${formatMoney(l.soldPrice, cur)}` : (l.status === 'off' ? '已下架' : '在售');
@@ -448,7 +448,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
                 catch (err) { notify(err.message, 'error'); b.disabled = false; b.textContent = '召唤买家'; }
             };
             card.querySelector('[data-a="reprice"]').onclick = async () => {
-                const res = await openFormDialog({ title: `修改「${l.name}」售价`, fields: [{ name: 'p', label: `新价格 (${cur})`, type: 'number', value: String(l.price), required: true }], submitText: '保存' });
+                const res = await openFormDialog({ title: `修改售价 · ${l.name}`, fields: [{ name: 'p', label: `新价格 (${cur})`, type: 'number', value: String(l.price), required: true }], submitText: '保存' });
                 if (res && Number.isFinite(res.p) && res.p > 0) { l.price = res.p; saveChatState(); rerender(); }
             };
             bindSoftConfirm(card.querySelector('[data-a="off"]'), () => { l.status = 'off'; saveChatState(); rerender(); }, { confirmText: '确认下架' });

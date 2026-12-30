@@ -47,7 +47,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
             row.innerHTML = `<span class="ll-av"></span><div class="ll-row-main"><b>${escapeHtml(c.name)}</b><small>在线 · ${escapeHtml(c.relation || '好友')}</small></div><div class="ll-row-acts"><button type="button" class="ll-btn-xs" data-a="poke">戳一戳</button><button type="button" class="ll-btn-xs ll-btn-pri" data-a="dm">私聊</button></div>`;
             mountAvatarEl(row.querySelector('.ll-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
             row.querySelector('[data-a="poke"]').onclick = () => {
-                grp.messages.push({ id: uid('qm'), author: '系统', text: `你戳了戳「${c.name}」的头像`, time: st.worldTime.time, isSys: true });
+                grp.messages.push({ id: uid('qm'), author: '系统', text: `你拍了拍 ${c.name}`, time: st.worldTime.time, isSys: true });
                 recordPendingStoryEvent(`你在 QQ 上戳了戳 ${c.name}`, { type: 'qq' });
                 saveChatState(); syncPromptInjectionToST(); notify(`已戳一戳 ${c.name}`);
             };
@@ -108,7 +108,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
 
     body.innerHTML = `<div class="ll-chat-feed" id="ll-qq-feed"></div><div id="ll-qq-composer"></div>`;
     const feed = body.querySelector('#ll-qq-feed');
-    if (!grp.messages.length) feed.innerHTML = `<div class="ll-empty-sm">「${escapeHtml(grp.name)}」已就绪，支持发文字、截图、语音条与表情包</div>`;
+    if (!grp.messages.length) feed.innerHTML = '<div class="ll-empty-sm">暂无消息</div>';
     else {
         grp.messages.forEach((m) => {
             if (m.isSys) { feed.appendChild(Object.assign(document.createElement('div'), { className: 'll-msg-sys', textContent: m.text })); return; }
@@ -179,7 +179,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
     };
 
     mountChatComposer(body.querySelector('#ll-qq-composer'), {
-        placeholder: `在「${grp.name}」发言…`, userName, allowTransfer: false, notify,
+        placeholder: `发消息…`, userName, allowTransfer: false, notify,
         onSendText: (txt) => pushAndReply({ text: txt }, txt),
         onSendSticker: (stk) => pushAndReply({ text: `[表情包:${stk.originCharacter}·${stk.caption}]` }, `发了${stk.originCharacter}的表情包(${stk.caption})`),
         onSendVoice: (v) => pushAndReply({ kind: 'voice', text: v.text, audioId: v.audioId, durationSec: v.durationSec }, `发了语音：「${v.text}」`),

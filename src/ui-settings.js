@@ -67,7 +67,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
         body.innerHTML = `
             <div class="ll-card-col ll-form-grid">
                 <div class="ll-pane-head"><b>界面外观</b><span class="ll-chip">${hasBubbleBridge() ? '已联动 BubbleSkin' : '独立运行'} · ${devLabel}</span></div>
-                <div class="ll-field"><span>皮肤主题</span><div class="ll-seg" id="ll-g-skin" style="grid-template-columns:1fr 1fr;"><button type="button" class="${(s.panelSkinMode || 'host') !== 'builtin' ? 'active' : ''}" data-sk="host">跟随酒馆</button><button type="button" class="${s.panelSkinMode === 'builtin' ? 'active' : ''}" data-sk="builtin">内置苹果风</button></div></div>
+                <div class="ll-field"><span>皮肤主题</span><div class="ll-seg" id="ll-g-skin" style="grid-template-columns:1fr 1fr;"><button type="button" class="${(s.panelSkinMode || 'host') !== 'builtin' ? 'active' : ''}" data-sk="host">跟随酒馆</button><button type="button" class="${s.panelSkinMode === 'builtin' ? 'active' : ''}" data-sk="builtin">内置主题</button></div></div>
                 <div class="ll-field"><span>聊天气泡</span><div class="ll-seg" id="ll-g-bbl" style="grid-template-columns:1fr 1fr;"><button type="button" class="${s.chatBubbleTheme === 'bubbleskin' ? 'active' : ''}" data-bb="bubbleskin">联动气泡皮肤</button><button type="button" class="${s.chatBubbleTheme === 'native' ? 'active' : ''}" data-bb="native">原生简洁</button></div></div>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-lockdev" ${s.lockDeviceMode ? 'checked' : ''}/> 锁定当前设备形态</label>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-fab" ${s.fabVisible !== false ? 'checked' : ''}/> 显示悬浮球入口</label>
@@ -153,7 +153,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
         body.querySelector('#ll-s-add-ai').onclick = () => { addLocalAiProfile({ name: `方案 ${s.localAiProfiles.length + 1}` }); localRerender(); };
         const localBox = body.querySelector('#ll-s-local-ai');
         if (s.localAiProfiles.length === 0) {
-            localBox.innerHTML = '<div class="ll-empty-sm">默认自动复用 BubbleSkin 模型池，也可点「新增方案」独立配置</div>';
+            localBox.innerHTML = '<div class="ll-empty-sm">暂无独立方案，默认复用 BubbleSkin 模型池</div>';
         } else {
             s.localAiProfiles.forEach((p) => {
                 const card = document.createElement('div'); card.className = 'll-card-col ll-form-grid';
@@ -169,7 +169,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
                     </div>
                     <div class="ll-field"><span>接口地址</span><input class="ll-input" data-f="apiUrl" placeholder="https://api.openai.com/v1" value="${escapeHtml(p.apiUrl || '')}" /></div>
                     <div class="ll-field"><span>API Key</span><input class="ll-input" type="password" data-f="apiKey" value="${escapeHtml(p.apiKey || '')}" /></div>
-                    <div class="ll-field"><span>模型 ID</span><input class="ll-input" data-f="model" list="ll-dl-${p.id}" placeholder="可点上方获取模型" value="${escapeHtml(p.model || '')}" /><datalist id="ll-dl-${p.id}">${(p.fetchedModels || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join('')}</datalist></div>
+                    <div class="ll-field"><span>模型 ID</span><input class="ll-input" data-f="model" list="ll-dl-${p.id}" placeholder="输入或选择模型" value="${escapeHtml(p.model || '')}" /><datalist id="ll-dl-${p.id}">${(p.fetchedModels || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join('')}</datalist></div>
                     <div class="ll-status-line" data-st></div>
                 `;
                 const stEl = card.querySelector('[data-st]');

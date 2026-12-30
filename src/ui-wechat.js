@@ -75,7 +75,7 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
 
     const listEl = root.querySelector('#ll-wc-list');
     if (listEl) {
-        if (friends.length === 0) listEl.innerHTML = '<div class="ll-empty-sm">暂无好友，前往通讯录添加或从正楼同步</div>';
+        if (friends.length === 0) listEl.innerHTML = '<div class="ll-empty-sm">暂无好友</div>';
         else friends.forEach((c) => {
             const msgs = st.chats[c.norm] || [];
             const last = msgs[msgs.length - 1];
@@ -140,7 +140,7 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
             const sys = document.createElement('div'); sys.className = 'll-msg-sys';
             sys.innerHTML = `<span>${m.sender === 'user' ? '你' : escapeHtml(contact.name)}撤回了一条消息</span>${m.originalText ? '<button type="button" class="ll-link-btn">查看原话</button>' : ''}`;
             const pk = sys.querySelector('.ll-link-btn');
-            if (pk) pk.onclick = () => pk.replaceWith(Object.assign(document.createElement('span'), { className: 'll-recalled-peek', textContent: `「${m.originalText}」` }));
+            if (pk) pk.onclick = () => pk.replaceWith(Object.assign(document.createElement('span'), { className: 'll-recalled-peek', textContent: m.originalText }));
             feed.appendChild(sys); return;
         }
         const row = document.createElement('div');
@@ -238,13 +238,13 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
             if (selfBtn) selfBtn.onclick = () => {
                 if (['paid', 'self_paid'].includes(c.payStatus)) return;
                 if (!st.wallet.initialized && (Number(st.wallet.balance) || 0) < (Number(c.price) || 0)) {
-                    notify('零钱尚未推演，请先打开「钱包背包」点击 AI 推演或手动记账', 'error');
+                    notify('余额不足，请先前往钱包初始化或记账', 'error');
                     return;
                 }
                 try {
                     const ord = placeShopOrder({ platform: c.source === 'xianyu' ? 'xianyu' : 'taobao', item: c.item || { title: c.title, shop: c.shop, price: c.price, desc: c.desc }, dealPrice: c.price });
                     c.payStatus = 'self_paid'; c.orderId = ord.id; c.endedAt = Date.now();
-                    saveChatState(); notify(`已自行支付「${c.title}」`); rerender();
+                    saveChatState(); notify('已完成支付'); rerender();
                 } catch (err) { notify(err.message, 'error'); }
             };
         } else if (m.kind === 'share_card' && m.card) {
@@ -419,7 +419,7 @@ function renderMomentsPane(mainEl, { friends, userName, phoneMode, setSubView, r
     const feed = mainEl.querySelector('#ll-mom-feed');
 
     if (st.moments.length === 0) {
-        feed.insertAdjacentHTML('beforeend', '<div class="ll-empty-sm">暂无朋友圈动态，点右上角刷新或发布一条</div>');
+        feed.insertAdjacentHTML('beforeend', '<div class="ll-empty-sm">暂无动态</div>');
     } else {
         st.moments.forEach((m) => {
             const card = document.createElement('div'); card.className = 'll-mom-card';

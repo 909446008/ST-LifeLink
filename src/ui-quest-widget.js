@@ -10,7 +10,7 @@ import { getChatState } from './storage.js';
 function formatRewardText(q, currency) {
     const parts = [];
     if (q.rewardMoney > 0) parts.push(formatMoney(q.rewardMoney, currency));
-    if (q.rewardItem?.name) parts.push(`物品「${q.rewardItem.name}」`);
+    if (q.rewardItem?.name) parts.push(q.rewardItem.name);
     if (q.rewardAffectionPeer && q.rewardAffectionDelta) {
         parts.push(`${q.rewardAffectionPeer}好感${q.rewardAffectionDelta > 0 ? '+' : ''}${q.rewardAffectionDelta}`);
     }
@@ -33,12 +33,12 @@ export function buildQuestWidgetHtml(st, variant = 'phone') {
                 <div class="ll-qw-acts">
                     <button type="button" class="ll-btn-xs ll-btn-pri" data-qa="done" data-qid="${q.id}">领奖</button>
                     ${['wechat', 'taobao', 'xianyu', 'calendar', 'wallet', 'tieba', 'douyin'].includes(q.targetApp) ? `<button type="button" class="ll-btn-xs" data-qa="go" data-qid="${q.id}">去${{ wechat: '微信', taobao: '淘宝', xianyu: '闲鱼', calendar: '日历', wallet: '钱包', tieba: '贴吧', douyin: '抖音' }[q.targetApp]}</button>` : ''}
-                    <button type="button" class="ll-btn-xs" data-qa="roll" data-qid="${q.id}">重摇</button>
+                    <button type="button" class="ll-btn-xs" data-qa="roll" data-qid="${q.id}">换一个</button>
                     <button type="button" class="ll-btn-xs ll-btn-danger" data-qa="drop" data-qid="${q.id}">放弃</button>
                 </div>
             </div>
         `).join('')
-        : '<div class="ll-qw-empty">暂无委托，点击「接委托」由 AI 依当前剧情派发</div>';
+        : '<div class="ll-qw-empty">暂无委托</div>';
 
     return `
         <div class="ll-widget-card ll-quest-widget is-${variant}">
@@ -77,7 +77,7 @@ export function bindQuestWidgetEvents(root, { rerender, notify }) {
             }
             const orig = btn.textContent;
             btn.disabled = true;
-            btn.textContent = act === 'roll' ? '重摇中…' : '生成中…';
+            btn.textContent = act === 'roll' ? '刷新中…' : '生成中…';
             try {
                 await generateQuest({ replaceId: act === 'roll' ? qid : '' });
                 rerender?.();

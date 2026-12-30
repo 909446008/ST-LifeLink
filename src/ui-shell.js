@@ -7,6 +7,7 @@ import { getSettings, saveSettings } from './settings.js';
 import { getChatState, syncContactsFromBubbleBridge, registerSessionResetHook } from './storage.js';
 import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
 import { svgIcon } from './ui-icons.js';
+import { APP_ICON_BG, renderAppIconInner } from './ui-app-icons.js';
 import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
 import { setDanmakuJumpHandler, emitDanmakuNotice } from './ui-danmaku.js';
 import { renderDesktopWidgetsLayer, syncDesktopWidgetsContent } from './ui-desktop-widgets.js';
@@ -40,17 +41,17 @@ import {
 } from './ui-tablet-stage.js';
 
 const APPS = [
-    { id: 'wechat', label: '微信', bg: 'linear-gradient(145deg,#22c55e,#16a34a)', svg: '<path d="M9 11a5.5 4.6 0 1 1 2.2 3.7L8.5 16l.5-2.1A4.4 4.4 0 0 1 9 11Z"/><path d="M15.5 13a4.2 3.6 0 1 1 1.7 2.9l1.3.9-.3-1.5A3.5 3.5 0 0 0 15.5 13Z"/>', dock: true },
-    { id: 'qq', label: 'QQ', bg: 'linear-gradient(145deg,#38bdf8,#2563eb)', svg: '<circle cx="12" cy="9" r="4"/><path d="M6.5 18.5c1-3.5 3-5 5.5-5s4.5 1.5 5.5 5"/>', dock: true },
-    { id: 'tieba', label: '贴吧', bg: 'linear-gradient(145deg,#60a5fa,#4f46e5)', svg: '<rect x="5" y="4.5" width="14" height="15" rx="3"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4.5"/>', dock: false },
-    { id: 'douyin', label: '抖音', bg: 'linear-gradient(145deg,#18181b,#27272a)', svg: '<path d="M14 5v9.5a3 3 0 1 1-2-2.8V7.5c1.6 1.5 3.5 2 5 2"/>', dock: true },
-    { id: 'contacts', label: '通讯录', bg: 'linear-gradient(145deg,#818cf8,#6366f1)', svg: '<circle cx="12" cy="8.5" r="3.2"/><path d="M6.5 18.5c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/>', dock: false },
-    { id: 'calendar', label: '日历', bg: 'linear-gradient(145deg,#f87171,#dc2626)', svg: '<rect x="4.5" y="6" width="15" height="13.5" rx="2.5"/><path d="M8 4v3M16 4v3M4.5 10.5h15"/>', dock: false },
-    { id: 'notes', label: '备忘录', bg: 'linear-gradient(145deg,#fbbf24,#d97706)', svg: '<path d="M6 5h12v14H6z"/><path d="M9 9h6M9 13h6M9 16.5h4"/>', dock: false },
-    { id: 'taobao', label: '淘宝', bg: 'linear-gradient(145deg,#fb923c,#ea580c)', svg: '<path d="M6 8h12l-1 11H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', dock: false },
-    { id: 'xianyu', label: '闲鱼', bg: 'linear-gradient(145deg,#facc15,#eab308)', svg: '<path d="M4 12c3.5-4 8.5-4 12 0-3.5 4-8.5 4-12 0Z"/><path d="M16 12l4-3v6l-4-3Z"/><circle cx="8.5" cy="11.5" r="0.8"/>', dock: false },
-    { id: 'wallet', label: '钱包背包', bg: 'linear-gradient(145deg,#10b981,#0f766e)', svg: '<rect x="4" y="7" width="16" height="11" rx="2.5"/><path d="M15 12.5h5"/>', dock: false },
-    { id: 'settings', label: '设置', bg: 'linear-gradient(145deg,#64748b,#334155)', svg: '<circle cx="12" cy="12" r="3"/><path d="M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.3 6.3l1.6 1.6M16.1 16.1l1.6 1.6M17.7 6.3l-1.6 1.6M7.9 16.1l-1.6 1.6"/>', dock: true },
+    { id: 'wechat', label: '微信', bg: APP_ICON_BG.wechat, dock: true },
+    { id: 'qq', label: 'QQ', bg: APP_ICON_BG.qq, dock: true },
+    { id: 'tieba', label: '贴吧', bg: APP_ICON_BG.tieba, dock: false },
+    { id: 'douyin', label: '抖音', bg: APP_ICON_BG.douyin, dock: true },
+    { id: 'contacts', label: '通讯录', bg: APP_ICON_BG.contacts, dock: false },
+    { id: 'calendar', label: '日历', bg: APP_ICON_BG.calendar, dock: false },
+    { id: 'notes', label: '备忘录', bg: APP_ICON_BG.notes, dock: false },
+    { id: 'taobao', label: '淘宝', bg: APP_ICON_BG.taobao, dock: false },
+    { id: 'xianyu', label: '闲鱼', bg: APP_ICON_BG.xianyu, dock: false },
+    { id: 'wallet', label: '钱包', bg: APP_ICON_BG.wallet, dock: false },
+    { id: 'settings', label: '设置', bg: APP_ICON_BG.settings, dock: true },
 ];
 
 let overlayEl = null;
@@ -136,10 +137,11 @@ export function closeLifeLinkShell() {
 
 function appIconHtml(a, _unread = 0, running = false) {
     const badge = getAppBadgeCount(a.id);
+    const wt = getChatState().worldTime;
     return `
         <button type="button" class="ll-app-tile" data-open-app="${a.id}" title="${a.label}">
-            <span class="ll-app-ico" style="background:${a.bg};">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${a.svg}</svg>
+            <span class="ll-app-ico is-app-${a.id}" style="background:${a.bg};">
+                ${renderAppIconInner(a.id, wt)}
                 ${badge > 0 ? `<i class="ll-ico-badge">${badge > 99 ? '99+' : badge}</i>` : ''}
             </span>
             <span class="ll-app-lb">${a.label}</span>
@@ -221,7 +223,7 @@ export function renderShellContent() {
     const effTheme = getEffectiveThemeMode();
     const unread = getUnreadCount();
 
-    overlayEl.className = `ll-overlay ll-mode-${mode}`;
+    overlayEl.className = `ll-overlay ll-mode-${mode}${!activeApp && mode !== 'desktop' ? ' is-homescreen' : ''}`;
     applyLifeLinkTheme(overlayEl, fabEl);
 
     const clockEl = overlayEl.querySelector('#ll-clock');
