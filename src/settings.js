@@ -62,8 +62,9 @@ export function createDefaultSettings() {
         sttApiUrl: '/_whisper/v1/audio/transcriptions',
         sttApiKey: '',
         sttModel: 'whisper-large-v3-turbo',
-        // 直播弹幕语音播报开关
+        // 直播弹幕与聊天自动语音播报开关
         liveDanmakuTts: true,
+        chatAutoTts: false,
         // 主动生态调度中枢（全开/全关、三档驱动、全局/分应用档位、可选可配防烧钱保险丝）
         proactive: {
             enabled: false,

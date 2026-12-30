@@ -12,7 +12,7 @@ import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 import { startProactiveScheduler, triggerStoryDrivenProactive, resetSchedulerSessionTimers } from './src/proactive-scheduler.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.2.3';
+const ASSET_VERSION = '2.2.4';
 let initialized = false;
 let lastViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
 let resizeTimer = null;
@@ -193,6 +193,9 @@ function bootstrap() {
         syncPromptInjectionToST();
         bindHostEvents();
         startProactiveScheduler({ onPush: showPhoneBanner, onRerender: safeRerenderShell });
+        // 兜底重试：防止 BubbleSkin 异步加载晚于 LifeLink 导致首次桥接角色未同步
+        setTimeout(() => { if (syncContactsFromBubbleBridge() > 0) safeRerenderShell(); }, 700);
+        setTimeout(() => { if (syncContactsFromBubbleBridge() > 0) safeRerenderShell(); }, 2200);
         console.log(MODULE_TAG, `已就绪 (v${ASSET_VERSION})`);
     } catch (err) {
         console.error(MODULE_TAG, '初始化失败:', err);

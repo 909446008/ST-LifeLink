@@ -10,6 +10,7 @@ import { mountAvatarEl } from './ui-wechat-parts.js';
 import { openFormDialog } from './ui-dialog.js';
 
 export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
+    syncContactsFromBubbleBridge();
     const st = getChatState();
     const pending = st.contacts.filter((c) => c.status === 'pending');
     const others = st.contacts.filter((c) => c.status !== 'pending');

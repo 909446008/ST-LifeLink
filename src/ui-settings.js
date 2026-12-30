@@ -266,6 +266,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
                 <div class="ll-field"><span>API Key（跨站/APK 必填）</span><input class="ll-input" type="password" id="ll-s-ttskey" value="${escapeHtml(s.ttsApiKey || '')}" /></div>
             ` : ''}
             <div class="ll-status-line" id="ll-tts-status"></div>
+            <label class="ll-chk"><input type="checkbox" id="ll-s-chattts" ${s.chatAutoTts ? 'checked' : ''}/> 微信 / QQ 收到回复自动朗读（当前聊天页生效）</label>
         </div>
         <div class="ll-card-col ll-form-grid">
             <b>语音转写（STT）与本地语音库</b>
@@ -297,6 +298,8 @@ export function renderSettingsApp(root, { rerender, notify }) {
     bindLiveField(body.querySelector('#ll-s-ttsurl'), (v) => { s.ttsApiUrl = v.trim(); });
     bindLiveField(body.querySelector('#ll-s-ttskey'), (v) => { s.ttsApiKey = v.trim(); });
     body.querySelector('#ll-s-ttsstop').onclick = () => { stopTtsPlayback(); stLine.textContent = '已停止'; stLine.className = 'll-status-line'; };
+    const chatTtsChk = body.querySelector('#ll-s-chattts');
+    if (chatTtsChk) chatTtsChk.onchange = (e) => { s.chatAutoTts = e.target.checked; saveSettings(); };
     body.querySelector('#ll-s-ttstest').onclick = () => {
         const t0 = performance.now(); stLine.textContent = '请求语音中…'; stLine.className = 'll-status-line';
         speakViaTts({

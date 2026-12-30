@@ -5,7 +5,7 @@
 import { escapeHtml, getSTContext, uid } from './utils.js';
 import { getSettings } from './settings.js';
 import { getChatState, saveChatState, recordPendingStoryEvent, registerSessionResetHook } from './storage.js';
-import { getBridgeCharacterAvatars, speakViaTts, stopTtsPlayback } from './bridge-client.js';
+import { getBridgeCharacterAvatars, speakViaTts, enqueueViaTts, stopTtsPlayback } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateQqGroupReplies } from './community-engine.js';
 import { generateMomentPost } from './wechat-engine.js';
@@ -145,6 +145,9 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
             for (const r of reps) {
                 await new Promise((res) => setTimeout(res, 380));
                 grp.messages.push({ id: uid('qm'), author: r.author, text: r.text, time: st.worldTime.time });
+                if (getSettings().chatAutoTts && r.text) {
+                    enqueueViaTts({ name: r.author, gender: 'unknown', text: r.text }, { maxQueue: 4 });
+                }
                 saveChatState(); rerender();
             }
             if (reps.length > 0) {

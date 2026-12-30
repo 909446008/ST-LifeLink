@@ -12,19 +12,52 @@ import {
     getBridgeThemeMode,
 } from './bridge-client.js';
 
-export function mountAvatarEl(el, ref, fallbackChar = '?') {
+const FALLBACK_AV_PALETTES = [
+    ['#d8f3dc', '#1b4332'], ['#dbeafe', '#1e3a8a'], ['#fce7f3', '#831843'],
+    ['#fef3c7', '#78350f'], ['#e0e7ff', '#312e81'], ['#f3e8ff', '#581c87'],
+    ['#ffedd5', '#7c2d12'], ['#cffafe', '#155e75'], ['#fee2e2', '#7f1d1d'],
+    ['#ecfccb', '#365314'], ['#e2e8f0', '#1e293b'], ['#fae8ff', '#701a75'],
+];
+
+function hashNameColor(name) {
+    const s = String(name || '');
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return FALLBACK_AV_PALETTES[Math.abs(h) % FALLBACK_AV_PALETTES.length];
+}
+
+export function getLifeLinkAvatarGlyph(rawName = '') {
+    const s = String(rawName || '').trim().replace(/^[\s"'「」『』【】\[\]()（）]+|[\s"'「」『』【】\[\]()（）]+$/g, '');
+    if (!s || /^(未知|旁白|系统|unknown|\?)$/i.test(s)) return '?';
+    const cjk = s.match(/[\u4E00-\u9FFF\u3400-\u4DBF\u3040-\u30FF\uAC00-\uD7AF]/u);
+    if (cjk) return cjk[0];
+    const words = s.split(/[\s._-]+/).filter((w) => /[A-Za-z0-9]/.test(w));
+    if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+    const alnum = s.match(/[A-Za-z0-9]{1,2}/);
+    return alnum ? alnum[0].toUpperCase() : s.slice(0, 1);
+}
+
+export function mountAvatarEl(el, ref, fallbackName = '?') {
     if (!el) return;
-    el.textContent = String(fallbackChar || '?').slice(0, 1);
+    const glyph = getLifeLinkAvatarGlyph(fallbackName);
+    const tok = getBridgeBubbleTokens(fallbackName, { isUser: false, themeMode: getBridgeThemeMode() });
+    const [fbBg, fbTx] = hashNameColor(fallbackName);
+    el.textContent = glyph;
     el.style.backgroundImage = '';
+    el.style.background = tok?.colors?.avatarBg || fbBg;
+    el.style.color = tok?.colors?.avatarText || fbTx;
+    el.style.fontSize = glyph.length >= 2 ? '11.5px' : '';
     el.classList.remove('has-img');
-    if (!ref) return;
+    const resolvedRef = ref || tok?.avatarRef || getBridgeCharacterAvatars(fallbackName).mainRef || '';
+    if (!resolvedRef) return;
     const apply = (url) => {
         if (!url) return;
         el.style.backgroundImage = `url("${url.replace(/"/g, '\\"')}")`;
+        el.style.backgroundColor = 'transparent';
         el.textContent = '';
         el.classList.add('has-img');
     };
-    const immediate = resolveAvatarSrc(ref, apply);
+    const immediate = resolveAvatarSrc(resolvedRef, apply);
     if (immediate) apply(immediate);
 }
 

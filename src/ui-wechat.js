@@ -5,7 +5,7 @@
 import { escapeHtml, normalizeName, formatMoney, getSTContext, uid, isMobileViewport, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, saveChatState, appendChatMessage, adjustWallet, recordPendingStoryEvent, upsertContact, registerSessionResetHook } from './storage.js';
-import { getBridgeCharacterAvatars, speakViaTts, stopTtsPlayback } from './bridge-client.js';
+import { getBridgeCharacterAvatars, speakViaTts, enqueueViaTts, stopTtsPlayback } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { generateWeChatReply, generateMomentPost, generateMomentComment } from './wechat-engine.js';
@@ -215,6 +215,9 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
                 } else {
                     const sent = appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: it.text });
                     lines.push(it.text);
+                    if (getSettings().chatAutoTts && it.text) {
+                        enqueueViaTts({ name: contact.name, gender: contact.gender || 'unknown', text: it.text }, { maxQueue: 4 });
+                    }
                     if (it.recall && sent) {
                         setTimeout(() => { sent.originalText = sent.text; sent.kind = 'recalled'; if (it.recallReplace) appendChatMessage(contact.norm, { sender: 'npc', kind: 'text', text: it.recallReplace }); saveChatState(); rerender(); }, 1800);
                     }
