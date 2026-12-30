@@ -2,6 +2,12 @@
 
 面向 SillyTavern / Luker 的三端联动生活系统扩展。把剧情延伸到手机、平板与电脑上的日常应用，并与正文双向同步；可独立运行，也可与 [ST-BubbleSkin](https://github.com/909446008/ST-BubbleSkin) 联动。
 
+![手机主屏](docs/screenshots/phone-home.png)
+*手机主屏*
+
+![电脑桌面与小组件](docs/screenshots/desktop-home.png)
+*电脑桌面与小组件*
+
 ## 快速安装
 
 在 SillyTavern / Luker 打开 **扩展（Extensions）→ 安装扩展（Install Extension）**，填入仓库地址并刷新页面：
@@ -21,6 +27,9 @@ https://github.com/909446008/ST-LifeLink
 <details>
 <summary>展开三端外壳、窗口与皮肤</summary>
 
+![平板主屏](docs/screenshots/tablet-home.png)
+*平板主屏*
+
 - **手机（iOS）**：灵动岛、两级栈式导航、底部返回条与系统安全区；输入框弹起软键盘不会触发整层重绘。
 - **平板（iPadOS）**：横屏桌面与分栏，5 + 6 宫格图标布局。
 - **电脑（macOS）**：多窗口同屏，带交通灯、拖拽与缩放，顶栏有「委托」与「平铺所有窗口」。窗口三档自适应：`regular ≥ 580px`、`compact 440–579px`、`mini < 440px`；底部毛玻璃小组件可拖拽缩放，与窗口原地联动。
@@ -35,6 +44,15 @@ https://github.com/909446008/ST-LifeLink
 
 <details>
 <summary>展开各应用与主动生态</summary>
+
+![微信会话列表](docs/screenshots/phone-wechat.png)
+*微信会话列表*
+
+![日历](docs/screenshots/phone-calendar.png)
+*日历*
+
+![淘宝商品列表](docs/screenshots/phone-taobao.png)
+*淘宝商品列表*
 
 - **微信**：分条连发、对方正在输入、撤回与查看原话、拉黑 / 已读不回、零钱转账；朋友圈发帖、点赞与评论，配图可生图；聊天可切原生气泡或联动 BubbleSkin 角色气泡；表情包记下来源角色名；输入框支持粘贴截图（`Ctrl+V`）、相册 / 拍照发图，以及文本 / 代码文件直读（上限 35,000 字）；语音条、转写与朗读；全应用转发到微信；好友代付卡片支持主动取消、现实时间有效期倒计时与超时自动取消，失败可重试。
 - **QQ**：群聊与 QQ 空间。
@@ -78,13 +96,17 @@ https://github.com/909446008/ST-LifeLink
 
 ### 设置与联动
 
-设置页分 **通用 / 模型 / 生图 / 提示词 / 语音与同步** 五个页签，全部在页面内完成。装了 ST-BubbleSkin 时自动接入 `window.STBubbleSkinBridge` 与 `STLifeLinkBridge`，共享角色、样式、模型、生图与语音。
+设置页分 **通用 / 模型 / 生态 / 生图 / 提示词 / 语音与同步** 六个页签，全部在页面内完成。装了 ST-BubbleSkin 时自动接入 `window.STBubbleSkinBridge` 与 `STLifeLinkBridge`，共享角色、样式、模型、生图与语音。
 
 <details>
 <summary>展开设置页与桥接范围</summary>
 
+![设置 · 通用](docs/screenshots/desktop-settings.png)
+*设置 · 通用*
+
 - **通用**：启用开关、悬浮入口、跟随酒馆皮肤或内置皮肤、自动 / 手动日夜、设备形态锁定、正楼自动同步与注入开关。
 - **模型**：三档路由与独立模型方案管理（新增方案、**获取模型**、**测试连接**）。
+- **生态**：主动生态总控、定时活跃与分应用定时、运行护栏与轻弹幕播报。
 - **生图**：复用 BubbleSkin 生图或独立生图接口；每波自动生图上限。
 - **提示词**：所有功能的提示词按任务编辑，可增删条目、启停与 **恢复默认**。
 - **语音与同步**：语音播报与试听 / 停止、语音转写与本地语音库、缓存清空。
