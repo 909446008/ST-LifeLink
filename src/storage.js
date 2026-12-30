@@ -26,6 +26,10 @@ export function createEmptyChatState() {
         contacts: [], // { id, name, norm, alias, gender, relation, affection, status('friend'|'pending'|'blocked'|'discovered'), note, avatarRef, moodAvatars, updatedAt }
         chats: {}, // norm -> [{ id, sender('user'|'npc'|'system'), kind('text'|'sticker'|'transfer'|'recalled'), text, originalText, sticker, amount, transferStatus, time, unread }]
         moments: [], // { id, author, norm, text, mood, time, likes:[], comments:[{ author, text }] }
+        qqGroups: [{ id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] }],
+        qzone: [], // { id, author, norm, text, mood, time, likes:[], comments:[] }
+        tieba: { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] },
+        douyin: { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } },
         calendar: [], // { id, date, time, title, note, relatedName, done, source }
         notes: [], // { id, title, content, isTodo, done, updatedAt, source }
         stickers: [], // { id, ref, originCharacter, mood, caption, savedAt }
@@ -67,6 +71,10 @@ export function getChatState(chatId = '') {
         pruneOldChats(s.chatsByKey);
     }
     const st = s.chatsByKey[id];
+    if (!Array.isArray(st.qqGroups)) st.qqGroups = [{ id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] }];
+    if (!Array.isArray(st.qzone)) st.qzone = [];
+    if (!st.tieba || typeof st.tieba !== 'object') st.tieba = { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] };
+    if (!st.douyin || typeof st.douyin !== 'object') st.douyin = { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } };
     st.updatedAt = Date.now();
     return st;
 }
@@ -143,6 +151,8 @@ export function appendChatMessage(norm, msg, chatId = '') {
         sticker: msg.sticker || null,
         imageThumb: msg.imageThumb || '',
         file: msg.file || null,
+        audioId: msg.audioId || '',
+        durationSec: Number(msg.durationSec) || 0,
         amount: Number(msg.amount) || 0,
         transferStatus: msg.transferStatus || '', // pending | accepted | rejected
         time: msg.time || st.worldTime.time || '12:00',

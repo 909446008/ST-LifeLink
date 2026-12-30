@@ -9,8 +9,9 @@ import { getSTContext, deepClone, uid } from './utils.js';
 export const SETTINGS_KEY = 'st_lifelink_v1';
 
 export const LIFELINK_TASKS = [
-    { id: 'wechatChat', label: '微信聊天回复', tier: 'main' },
-    { id: 'moments', label: '朋友圈动态与评论', tier: 'main' },
+    { id: 'wechatChat', label: '微信 / QQ 聊天回复', tier: 'main' },
+    { id: 'moments', label: '朋友圈与 QQ 空间', tier: 'main' },
+    { id: 'community', label: '贴吧热帖与抖音直播', tier: 'main' },
     { id: 'storyScan', label: '正楼增量回流扫描', tier: 'lite' },
     { id: 'storyDigest', label: '正楼记忆摘要压缩', tier: 'lite' },
     { id: 'itemAppraise', label: '背包物品参考估价', tier: 'lite' },
@@ -43,6 +44,13 @@ export function createDefaultSettings() {
         ttsApiKey: '',
         ttsFemaleVoice: 'zh-CN-XiaoxiaoNeural',
         ttsMaleVoice: 'zh-CN-YunxiNeural',
+        // 语音输入转写（browser=浏览器原生 | auto=原生优先+Whisper兜底 | whisper=Whisper高精度）
+        sttEngine: 'auto',
+        sttApiUrl: '/_whisper/v1/audio/transcriptions',
+        sttApiKey: '',
+        sttModel: 'whisper-large-v3-turbo',
+        // 直播弹幕语音播报开关
+        liveDanmakuTts: true,
         // MVU / 状态栏同步
         mvuAutoDetect: true,
         mvuAllowDirectWrite: false, // 默认安全软回写；开启后仅写用户确认过的绑定路径
@@ -117,6 +125,7 @@ export function exportLifeLinkSettings({ includeSecrets = false } = {}) {
     if (!includeSecrets) {
         for (const p of (copy.localAiProfiles || [])) p.apiKey = '';
         copy.ttsApiKey = '';
+        copy.sttApiKey = '';
     }
     return { schema: 'ST-LifeLink', version: '1.0.0', exportedAt: Date.now(), settings: copy };
 }

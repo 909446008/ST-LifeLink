@@ -18,6 +18,7 @@ import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { generateWeChatReply, generateMomentPost, generateMomentComment } from './wechat-engine.js';
 import { mountAvatarEl, applyBubbleSkinToMessage, renderStickerDrawer, collectStickerFromMessage } from './ui-wechat-parts.js';
 import { prepareAttachmentFromFile, extractImageFromClipboardEvent, formatFileSize } from './media-attach.js';
+import { createVoiceRecorderSession } from './voice-input.js';
 
 export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, setSubView, rerender, notify }) {
     const st = getChatState();
@@ -109,6 +110,13 @@ function renderChatPane(mainEl, { contact, userName, rerender, notify }) {
         </div>
         <div class="ll-chat-feed" id="ll-chat-feed"></div>
         <div class="ll-att-preview" id="ll-att-preview" style="display:none;"></div>
+        <div class="ll-rec-bar" id="ll-rec-bar" style="display:none;">
+            <span class="ll-rec-dot"></span>
+            <span class="ll-rec-txt" id="ll-rec-txt">正在聆听…</span>
+            <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-rec-sendv">发语音条</button>
+            <button type="button" class="ll-btn-xs" id="ll-rec-totxt">转文字</button>
+            <button type="button" class="ll-btn-xs" id="ll-rec-cancel">取消</button>
+        </div>
         <div class="ll-stk-drawer" id="ll-stk-drawer" style="display:none;"></div>
         <div class="ll-plus-drawer" id="ll-plus-drawer" style="display:none;">
             <button type="button" class="ll-plus-btn" id="ll-act-photo">相册</button>
@@ -117,6 +125,7 @@ function renderChatPane(mainEl, { contact, userName, rerender, notify }) {
             <button type="button" class="ll-plus-btn" id="ll-act-tx2">转账</button>
         </div>
         <div class="ll-chat-composer">
+            <button type="button" class="ll-icon-act" id="ll-wc-mic-btn" title="语音输入 / 发语音条">🎤</button>
             <button type="button" class="ll-icon-act" id="ll-wc-stk-btn" title="情绪表情包">☺</button>
             <button type="button" class="ll-icon-act" id="ll-wc-plus-btn" title="发送图片、拍照或文件">＋</button>
             <input class="ll-input" id="ll-wc-input" placeholder="${contact.status === 'blocked' ? '对方已拉黑' : `给 ${contact.name} 发消息（支持粘贴截图）…`}" />
@@ -154,9 +163,9 @@ function renderChatPane(mainEl, { contact, userName, rerender, notify }) {
             box.className = 'll-msg-file';
             box.innerHTML = `<div class="ll-file-name">📄 ${escapeHtml(m.file?.name || '文件')}</div><div class="ll-file-meta">${escapeHtml(formatFileSize(m.file?.size || 0))}${m.file?.readable ? ' · 已读取正文' : ''}${m.text ? ` · ${escapeHtml(m.text)}` : ''}</div>`;
         } else if (m.kind === 'voice') {
-            const sec = Math.max(2, Math.min(60, Math.round(String(m.text || '').length / 3.8)));
+            const sec = m.durationSec || Math.max(2, Math.min(60, Math.round(String(m.text || '').length / 3.8)));
             box.className = 'll-msg-voice-wrap';
-            box.innerHTML = `<button type="button" class="ll-msg-voice"><span>${sec}" )))</span><span class="ll-voice-st">点击播放</span></button><button type="button" class="ll-link-btn ll-voice-tr">转文字</button><div class="ll-voice-txt" style="display:none;">${escapeHtml(m.text)}</div>`;
+            box.innerHTML = `<button type="button" class="ll-msg-voice"><span>${sec}" )))</span><span class="ll-voice-st">点击播放</span></button><button type="button" class="ll-link-btn ll-voice-tr">转文字</button><div class="ll-voice-txt" style="display:none;">${escapeHtml(m.text || '（无转写文本）')}</div>`;
             const vbtn = box.querySelector('.ll-msg-voice');
             const vst = box.querySelector('.ll-voice-st');
             vbtn.onclick = () => {
@@ -165,6 +174,7 @@ function renderChatPane(mainEl, { contact, userName, rerender, notify }) {
                     name: m.sender === 'user' ? userName : contact.name,
                     gender: m.sender === 'user' ? 'unknown' : (contact.gender || 'unknown'),
                     text: m.text,
+                    audioId: m.audioId || '',
                     onStart: () => { vbtn.classList.add('is-playing'); vst.textContent = '播放中…'; },
                     onEnd: () => { vbtn.classList.remove('is-playing'); vst.textContent = '点击播放'; },
                 });
@@ -323,6 +333,44 @@ function renderChatPane(mainEl, { contact, userName, rerender, notify }) {
         const imgFile = extractImageFromClipboardEvent(e);
         if (imgFile) { e.preventDefault(); stageFile(imgFile); }
     });
+
+    // 🎤 双引擎语音输入：直接发真实语音条（存浏览器 IndexedDB）或转文字上屏
+    const recBar = mainEl.querySelector('#ll-rec-bar');
+    const recTxt = mainEl.querySelector('#ll-rec-txt');
+    let recorder = null;
+    mainEl.querySelector('#ll-wc-mic-btn').onclick = async () => {
+        if (recorder?.isActive()) return;
+        recBar.style.display = 'flex';
+        recTxt.textContent = '正在聆听…（支持直接发语音条或转文字）';
+        recorder = createVoiceRecorderSession({
+            onTranscript: (t) => { recTxt.textContent = t || '正在聆听…'; },
+            onError: (err) => notify(`语音识别提示：${err}`, 'error'),
+        });
+        try { await recorder.start(); } catch (err) { recBar.style.display = 'none'; notify(err.message, 'error'); }
+    };
+    const finishRec = async (sendAsVoice) => {
+        if (!recorder) return;
+        recTxt.textContent = '处理中…';
+        const res = await recorder.stop();
+        recorder = null;
+        recBar.style.display = 'none';
+        if (!res) return;
+        let text = res.text;
+        if (!text && sendAsVoice) {
+            text = window.prompt('未识别到语音文字，可手动补充大意让对方听懂：', '') || '';
+        }
+        if (!sendAsVoice) {
+            if (text) { wcInput.value = `${wcInput.value}${wcInput.value ? ' ' : ''}${text}`; wcInput.focus(); }
+            return;
+        }
+        if (!text && !res.hasAudio) return;
+        appendChatMessage(contact.norm, { sender: 'user', kind: 'voice', text, audioId: res.audioId, durationSec: res.durationSec });
+        rerender();
+        triggerReply({ kind: 'text', text: `[用户发来一条 ${res.durationSec} 秒语音条，内容：「${text || '（语音消息）'}」]`, summary: `发语音(${res.durationSec}")：${text.slice(0, 30)}` });
+    };
+    mainEl.querySelector('#ll-rec-sendv').onclick = () => finishRec(true);
+    mainEl.querySelector('#ll-rec-totxt').onclick = () => finishRec(false);
+    mainEl.querySelector('#ll-rec-cancel').onclick = async () => { if (recorder) { await recorder.stop(); recorder = null; } recBar.style.display = 'none'; };
 
     const drawer = mainEl.querySelector('#ll-stk-drawer');
     const plusDrawer = mainEl.querySelector('#ll-plus-drawer');

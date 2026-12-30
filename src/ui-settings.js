@@ -9,6 +9,8 @@ import { listAvailableModelChoices } from './ai-router.js';
 import { getEffectiveMvuPaths, syncFromMvuToLifeLink } from './mvu-sync.js';
 import { scanStoryFloorAndSync, syncPromptInjectionToST } from './story-sync.js';
 import { hasBubbleBridge, speakViaTts } from './bridge-client.js';
+import { getVoiceCacheStats, clearAllVoiceBlobs } from './audio-store.js';
+import { formatFileSize } from './media-attach.js';
 
 export function renderSettingsApp(root, { rerender, notify }) {
     const s = getSettings();
@@ -79,6 +81,29 @@ export function renderSettingsApp(root, { rerender, notify }) {
                     <div class="ll-field"><span>API Key（同源可留空）</span><input class="ll-input" type="password" id="ll-s-ttskey" value="${escapeHtml(s.ttsApiKey || '')}" /></div>
                 ` : ''}
                 <div><button type="button" class="ll-btn-xs" id="ll-s-ttstest">试听语音</button></div>
+            </div>
+
+            <div class="ll-sec-title">语音输入与本地音频缓存</div>
+            <div class="ll-card-col ll-form-grid">
+                <div class="ll-seg" id="ll-s-stteng">
+                    <button type="button" class="${s.sttEngine === 'browser' ? 'active' : ''}" data-se="browser">浏览器识别</button>
+                    <button type="button" class="${(s.sttEngine || 'auto') === 'auto' ? 'active' : ''}" data-se="auto">自动双轨</button>
+                    <button type="button" class="${s.sttEngine === 'whisper' ? 'active' : ''}" data-se="whisper">Whisper</button>
+                </div>
+                ${s.sttEngine !== 'browser' ? `
+                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                        <button type="button" class="ll-btn-xs ll-stt-pre" data-u="/_whisper/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">云酒馆同源</button>
+                        <button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://whisper.apizy.icu/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">私有中转</button>
+                        <button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://api.groq.com/openai/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">Groq 免费</button>
+                        <button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://api.siliconflow.cn/v1/audio/transcriptions" data-m="FunAudioLLM/SenseVoiceSmall">硅基流动</button>
+                    </div>
+                    <div class="ll-field"><span>Whisper 接口地址</span><input class="ll-input" id="ll-s-stturl" value="${escapeHtml(s.sttApiUrl || '')}" /></div>
+                    <div class="ll-field"><span>模型与密钥（同源可留空）</span><div style="display:flex; gap:6px;"><input class="ll-input" id="ll-s-sttmod" value="${escapeHtml(s.sttModel || 'whisper-large-v3-turbo')}" /><input class="ll-input" type="password" id="ll-s-sttkey" placeholder="API Key" value="${escapeHtml(s.sttApiKey || '')}" /></div></div>
+                ` : ''}
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <small class="ll-muted" id="ll-s-audstat">正在统计浏览器语音缓存…</small>
+                    <button type="button" class="ll-btn-xs ll-btn-danger" id="ll-s-audclr">清空语音缓存</button>
+                </div>
             </div>
 
             <div class="ll-sec-title">数据</div>
@@ -168,6 +193,30 @@ export function renderSettingsApp(root, { rerender, notify }) {
     const ttsKeyIn = root.querySelector('#ll-s-ttskey');
     if (ttsKeyIn) ttsKeyIn.onchange = (e) => { s.ttsApiKey = e.target.value.trim(); saveSettings(); };
     root.querySelector('#ll-s-ttstest').onclick = () => speakViaTts({ name: '林晚', gender: 'female', text: '微信语音通道测试正常。' });
+
+    root.querySelectorAll('#ll-s-stteng button').forEach((b) => {
+        b.onclick = () => { s.sttEngine = b.dataset.se; saveSettings(); rerender(); };
+    });
+    root.querySelectorAll('.ll-stt-pre').forEach((b) => {
+        b.onclick = () => { s.sttApiUrl = b.dataset.u; s.sttModel = b.dataset.m; saveSettings(); rerender(); };
+    });
+    const sttUrlIn = root.querySelector('#ll-s-stturl');
+    if (sttUrlIn) sttUrlIn.onchange = (e) => { s.sttApiUrl = e.target.value.trim(); saveSettings(); };
+    const sttModIn = root.querySelector('#ll-s-sttmod');
+    if (sttModIn) sttModIn.onchange = (e) => { s.sttModel = e.target.value.trim(); saveSettings(); };
+    const sttKeyIn = root.querySelector('#ll-s-sttkey');
+    if (sttKeyIn) sttKeyIn.onchange = (e) => { s.sttApiKey = e.target.value.trim(); saveSettings(); };
+
+    const audStat = root.querySelector('#ll-s-audstat');
+    const refreshAudStat = () => getVoiceCacheStats().then((stInfo) => {
+        if (audStat) audStat.textContent = `浏览器语音缓存：${stInfo.count} 条 · ${formatFileSize(stInfo.bytes)}`;
+    });
+    refreshAudStat();
+    bindSoftConfirm(root.querySelector('#ll-s-audclr'), async () => {
+        await clearAllVoiceBlobs();
+        notify('已清空浏览器本地语音缓存');
+        refreshAudStat();
+    });
 
     root.querySelector('#ll-s-exp').onclick = () => {
         const blob = new Blob([JSON.stringify(exportLifeLinkSettings(), null, 2)], { type: 'application/json' });

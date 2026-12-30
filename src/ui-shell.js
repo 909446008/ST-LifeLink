@@ -7,12 +7,18 @@ import { getSettings, saveSettings } from './settings.js';
 import { getChatState, syncContactsFromBubbleBridge } from './storage.js';
 import { getBridgeThemeMode } from './bridge-client.js';
 import { renderWeChatApp } from './ui-wechat.js';
+import { renderQqApp } from './ui-qq.js';
+import { renderTiebaApp } from './ui-tieba.js';
+import { renderDouyinApp } from './ui-douyin.js';
 import { renderContactsApp } from './ui-contacts.js';
 import { renderCalendarApp, renderNotesApp, renderBagWalletApp } from './ui-life.js';
 import { renderSettingsApp } from './ui-settings.js';
 
 const APPS = [
     { id: 'wechat', label: '微信', icon: '💬' },
+    { id: 'qq', label: 'QQ', icon: '🐧' },
+    { id: 'tieba', label: '贴吧', icon: '📌' },
+    { id: 'douyin', label: '抖音', icon: '🎵' },
     { id: 'contacts', label: '通讯录', icon: '👤' },
     { id: 'calendar', label: '日历', icon: '📅' },
     { id: 'notes', label: '备忘录', icon: '📝' },
@@ -129,6 +135,9 @@ export function renderShellContent() {
     };
 
     if (activeApp === 'wechat') renderWeChatApp(stage, deps);
+    else if (activeApp === 'qq') renderQqApp(stage, deps);
+    else if (activeApp === 'tieba') renderTiebaApp(stage, deps);
+    else if (activeApp === 'douyin') renderDouyinApp(stage, deps);
     else if (activeApp === 'contacts') renderContactsApp(stage, deps);
     else if (activeApp === 'calendar') renderCalendarApp(stage, deps);
     else if (activeApp === 'notes') renderNotesApp(stage, deps);

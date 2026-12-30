@@ -5,6 +5,7 @@
  */
 
 import { getSettings } from './settings.js';
+import { getVoiceAudioUrl, saveVoiceBlob } from './audio-store.js';
 
 export function getBubbleBridge() {
     if (typeof window !== 'undefined' && window.STBubbleSkinBridge?.ready) {
@@ -89,54 +90,90 @@ export function getBridgeThemeMode() {
 
 let localAudio = null;
 
-export function speakViaTts({ name = '', gender = 'unknown', text = '', onStart = null, onEnd = null } = {}) {
+export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId = '', onStart = null, onEnd = null } = {}) {
     const clean = String(text || '').trim();
-    if (!clean) return false;
+    if (!clean && !audioId) return false;
     const s = getSettings();
     const mode = s.ttsMode || 'bridge';
     const b = getBubbleBridge();
 
-    if (mode === 'bridge' && b?.tts && typeof b.tts.speak === 'function') {
-        b.tts.speak({ name, gender, text: clean, onStart, onEnd });
-        return true;
-    }
-
-    const playBrowser = () => {
-        if (typeof window === 'undefined' || !window.speechSynthesis) { onEnd?.(); return; }
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(clean);
-        u.lang = 'zh-CN';
-        onStart?.();
-        u.onend = () => onEnd?.();
-        u.onerror = () => onEnd?.();
-        window.speechSynthesis.speak(u);
-    };
-
-    if (mode === 'independent' && (s.ttsApiUrl || '').trim()) {
+    const playBlobUrl = (url, fallbackFn) => {
         stopTtsPlayback();
         onStart?.();
-        const voice = gender === 'male' ? (s.ttsMaleVoice || 'zh-CN-YunxiNeural') : (s.ttsFemaleVoice || 'zh-CN-XiaoxiaoNeural');
-        const headers = { 'Content-Type': 'application/json' };
-        if ((s.ttsApiKey || '').trim()) headers.Authorization = `Bearer ${s.ttsApiKey.trim()}`;
-        fetch(s.ttsApiUrl.trim(), {
-            method: 'POST', headers,
-            body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
-        }).then((r) => {
-            if (!r.ok) throw new Error(`HTTP ${r.status}`);
-            return r.blob();
-        }).then((blob) => {
-            const url = URL.createObjectURL(blob);
-            const a = new Audio(url);
-            localAudio = a;
-            a.onended = () => { URL.revokeObjectURL(url); if (localAudio === a) localAudio = null; onEnd?.(); };
-            a.onerror = () => { URL.revokeObjectURL(url); if (localAudio === a) localAudio = null; playBrowser(); };
-            a.play().catch(() => playBrowser());
-        }).catch(() => playBrowser());
+        const a = new Audio(url);
+        localAudio = a;
+        a.onended = () => { if (localAudio === a) localAudio = null; onEnd?.(); };
+        a.onerror = () => { if (localAudio === a) localAudio = null; fallbackFn(); };
+        a.play().catch(() => fallbackFn());
+    };
+
+    const runSynthesis = () => {
+        if (!clean) { onEnd?.(); return; }
+        if (mode === 'bridge' && b?.tts && typeof b.tts.speak === 'function') {
+            b.tts.speak({ name, gender, text: clean, onStart, onEnd });
+            return;
+        }
+        const playBrowser = () => {
+            if (typeof window === 'undefined' || !window.speechSynthesis) { onEnd?.(); return; }
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(clean);
+            u.lang = 'zh-CN';
+            onStart?.();
+            u.onend = () => onEnd?.();
+            u.onerror = () => onEnd?.();
+            window.speechSynthesis.speak(u);
+        };
+        if (mode === 'independent' && (s.ttsApiUrl || '').trim()) {
+            stopTtsPlayback();
+            onStart?.();
+            const voice = gender === 'male' ? (s.ttsMaleVoice || 'zh-CN-YunxiNeural') : (s.ttsFemaleVoice || 'zh-CN-XiaoxiaoNeural');
+            const headers = { 'Content-Type': 'application/json' };
+            if ((s.ttsApiKey || '').trim()) headers.Authorization = `Bearer ${s.ttsApiKey.trim()}`;
+            fetch(s.ttsApiUrl.trim(), {
+                method: 'POST', headers,
+                body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
+            }).then((r) => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.blob();
+            }).then(async (blob) => {
+                const cachedUrl = audioId ? await saveVoiceBlob(audioId, blob) : URL.createObjectURL(blob);
+                playBlobUrl(cachedUrl, playBrowser);
+            }).catch(() => playBrowser());
+            return;
+        }
+        playBrowser();
+    };
+
+    if (audioId) {
+        getVoiceAudioUrl(audioId).then((cachedUrl) => {
+            if (cachedUrl) playBlobUrl(cachedUrl, runSynthesis);
+            else runSynthesis();
+        });
         return true;
     }
-
-    playBrowser();
+    runSynthesis();
     return true;
+}
+
+export function enqueueViaTts(item, opts = { maxQueue: 5 }) {
+    const b = getBubbleBridge();
+    if (b?.tts && typeof b.tts.enqueue === 'function') {
+        b.tts.enqueue(item, opts);
+        return true;
+    }
+    return speakViaTts(item);
+}
+
+export async function generateCoverViaBridge(prompt) {
+    const b = getBubbleBridge();
+    if (!b || typeof b.generateImage !== 'function') throw new Error('未检测到 ST-BubbleSkin 生图通道');
+    const blob = await b.generateImage({ prompt, skipHead: true });
+    return await new Promise((resolve, reject) => {
+        const rd = new FileReader();
+        rd.onerror = () => reject(new Error('封面编码失败'));
+        rd.onload = () => resolve(String(rd.result || ''));
+        rd.readAsDataURL(blob);
+    });
 }
 
 export function stopTtsPlayback() {
