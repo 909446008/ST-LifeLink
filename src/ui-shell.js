@@ -417,20 +417,41 @@ export function openLifeLinkShell(target = '') {
             renderShellContent();
         };
     });
+    function syncThemeButtonsOnly() {
+        if (!overlayEl) return;
+        const s = getSettings();
+        const eff = getEffectiveThemeMode();
+        applyLifeLinkTheme(overlayEl, fabEl);
+        const autoBtn = overlayEl.querySelector('#ll-t-auto');
+        if (autoBtn) autoBtn.classList.toggle('active', (s.themeMode || 'auto') === 'auto');
+        const manBtn = overlayEl.querySelector('#ll-t-man');
+        if (manBtn) manBtn.innerHTML = svgIcon(eff === 'light' ? 'sun' : 'moon', 13);
+    }
     overlayEl.querySelector('#ll-t-auto').onclick = () => {
         const s = getSettings();
         s.themeMode = s.themeMode === 'auto' ? (s.themeManual || 'dark') : 'auto';
-        saveSettings(); renderShellContent();
+        saveSettings(); syncThemeButtonsOnly();
     };
     overlayEl.querySelector('#ll-t-man').onclick = () => {
         const s = getSettings();
         const next = getEffectiveThemeMode() === 'dark' ? 'light' : 'dark';
         s.themeMode = next; s.themeManual = next;
-        saveSettings(); renderShellContent();
+        saveSettings(); syncThemeButtonsOnly();
     };
     overlayEl.querySelector('#ll-mac-qbtn').onclick = () => {
         desktopQuestOpen = !desktopQuestOpen;
-        renderShellContent();
+        const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
+        if (qBtn) qBtn.classList.toggle('active', desktopQuestOpen);
+        const stage = overlayEl.querySelector('#ll-stage');
+        if (!stage || getOpenDesktopWindows().length === 0) { renderShellContent(); return; }
+        stage.querySelector('.ll-mac-qpop')?.remove();
+        if (desktopQuestOpen) {
+            const pop = document.createElement('div');
+            pop.className = 'll-mac-qpop';
+            pop.innerHTML = buildQuestWidgetHtml(getChatState(), 'desktop');
+            stage.appendChild(pop);
+            bindQuestWidgetEvents(pop, { rerender: () => renderShellContent(), notify: showToastNotice });
+        }
     };
     overlayEl.querySelector('#ll-tile-btn').onclick = () => {
         const stage = overlayEl?.querySelector('#ll-stage');

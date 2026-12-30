@@ -3,6 +3,7 @@
  */
 
 import { escapeHtml, bindSoftConfirm, detectRealDeviceType } from './utils.js';
+import { applyLifeLinkTheme } from './theme.js';
 import { getSettings, saveSettings, LIFELINK_TASKS, addLocalAiProfile, deleteLocalAiProfile, exportLifeLinkSettings } from './settings.js';
 import { getChatState, createEmptyChatState, triggerSessionResetHooks } from './storage.js';
 import { listAvailableModelChoices, fetchModelsForLocalProfile, testLocalAiProfile } from './ai-router.js';
@@ -81,10 +82,22 @@ export function renderSettingsApp(root, { rerender, notify }) {
                 </div>
             </div>
         `;
-        body.querySelectorAll('#ll-g-skin button').forEach((b) => { b.onclick = () => { s.panelSkinMode = b.dataset.sk; saveSettings(); rerender(); }; });
+        body.querySelectorAll('#ll-g-skin button').forEach((b) => {
+            b.onclick = () => {
+                s.panelSkinMode = b.dataset.sk;
+                saveSettings();
+                body.querySelectorAll('#ll-g-skin button').forEach((x) => x.classList.toggle('active', x.dataset.sk === s.panelSkinMode));
+                applyLifeLinkTheme(document.getElementById('ll-overlay'), document.getElementById('ll-fab'));
+            };
+        });
         body.querySelectorAll('#ll-g-bbl button').forEach((b) => { b.onclick = () => { s.chatBubbleTheme = b.dataset.bb; saveSettings(); localRerender(); }; });
         body.querySelector('#ll-g-lockdev').onchange = (e) => { s.lockDeviceMode = e.target.checked; if (s.lockDeviceMode) s.shellMode = 'auto'; saveSettings(); rerender(); };
-        body.querySelector('#ll-g-fab').onchange = (e) => { s.fabVisible = e.target.checked; saveSettings(); rerender(); };
+        body.querySelector('#ll-g-fab').onchange = (e) => {
+            s.fabVisible = e.target.checked;
+            saveSettings();
+            const fab = document.getElementById('ll-fab');
+            if (fab) fab.style.display = s.fabVisible !== false ? 'flex' : 'none';
+        };
         body.querySelector('#ll-g-notif').onchange = (e) => { s.enableNotifications = e.target.checked; saveSettings(); };
         body.querySelector('#ll-s-resetpos').onclick = () => { s.shellBounds = null; saveSettings(); rerender(); notify('已恢复默认窗口尺寸'); };
         body.querySelector('#ll-s-exp').onclick = () => {
