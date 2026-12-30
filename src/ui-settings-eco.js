@@ -24,6 +24,21 @@ const DM_APPS = [
     { id: 'commerce', label: '商城' },
 ];
 
+let ecoSaveTimer = null;
+function bindLiveNum(el, setter) {
+    if (!el) return;
+    el.addEventListener('input', () => {
+        setter(el.value);
+        if (ecoSaveTimer) clearTimeout(ecoSaveTimer);
+        ecoSaveTimer = setTimeout(() => { ecoSaveTimer = null; saveSettings(); }, 250);
+    });
+    el.addEventListener('change', () => {
+        if (ecoSaveTimer) { clearTimeout(ecoSaveTimer); ecoSaveTimer = null; }
+        setter(el.value);
+        saveSettings();
+    });
+}
+
 export function renderEcoSettingsPane(container, { rerender, notify }) {
     const prevScroll = container.scrollTop || 0;
     const s = getSettings();
@@ -41,7 +56,7 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
                     <button type="button" class="ll-btn-xs" id="ll-eco-now">立即推进</button>
                 </div>
             </div>
-            <div class="ll-field">
+            <div class="ll-field ${!p.enabled ? 'is-muted-card' : ''}">
                 <span>驱动模式</span>
                 <div class="ll-seg" id="ll-eco-drive">
                     <button type="button" class="${p.driveMode === 'manual' ? 'active' : ''}" data-dm="manual">仅手动</button>
@@ -135,16 +150,15 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
     container.querySelectorAll('#ll-eco-drive button').forEach((b) => { b.onclick = () => { p.driveMode = b.dataset.dm; if (p.driveMode !== 'manual') p.enabled = true; saveSettings(); redraw(); }; });
     container.querySelectorAll('#ll-eco-sched button').forEach((b) => { b.onclick = () => { p.scheduleMode = b.dataset.sm; saveSettings(); redraw(); }; });
     container.querySelectorAll('[data-gmin]').forEach((b) => { b.onclick = () => { p.globalIntervalMin = Number(b.dataset.gmin); saveSettings(); redraw(); }; });
-    const gminIn = container.querySelector('#ll-eco-gmin');
-    if (gminIn) gminIn.onchange = (e) => { p.globalIntervalMin = Math.max(1, Number(e.target.value) || 5); saveSettings(); redraw(); };
+    bindLiveNum(container.querySelector('#ll-eco-gmin'), (v) => { p.globalIntervalMin = Math.max(1, Number(v) || 5); });
     container.querySelectorAll('.ll-eco-amode').forEach((sel) => { sel.onchange = () => { p.apps[sel.dataset.app].mode = sel.value; saveSettings(); }; });
-    container.querySelectorAll('.ll-eco-amin').forEach((inp) => { inp.onchange = () => { p.apps[inp.dataset.app].intervalMin = Math.max(1, Number(inp.value) || 5); saveSettings(); }; });
+    container.querySelectorAll('.ll-eco-amin').forEach((inp) => { bindLiveNum(inp, (v) => { p.apps[inp.dataset.app].intervalMin = Math.max(1, Number(v) || 5); }); });
 
     container.querySelector('#ll-g-hid').onchange = (e) => { g.pauseWhenHidden = e.target.checked; saveSettings(); };
     container.querySelector('#ll-g-idle').onchange = (e) => { g.idleSleepEnabled = e.target.checked; saveSettings(); };
-    container.querySelector('#ll-g-idlemin').onchange = (e) => { g.idleSleepMinutes = Math.max(1, Number(e.target.value) || 15); saveSettings(); };
+    bindLiveNum(container.querySelector('#ll-g-idlemin'), (v) => { g.idleSleepMinutes = Math.max(1, Number(v) || 15); });
     container.querySelector('#ll-g-cap').onchange = (e) => { g.unreadCapEnabled = e.target.checked; saveSettings(); };
-    container.querySelector('#ll-g-capnum').onchange = (e) => { g.unreadCapCount = Math.max(1, Number(e.target.value) || 3); saveSettings(); };
+    bindLiveNum(container.querySelector('#ll-g-capnum'), (v) => { g.unreadCapCount = Math.max(1, Number(v) || 3); });
 
     container.querySelector('#ll-dm-on').onclick = () => { d.enabled = true; Object.keys(d.apps).forEach((k) => { d.apps[k] = true; }); saveSettings(); redraw(); };
     container.querySelector('#ll-dm-off').onclick = () => { d.enabled = false; saveSettings(); redraw(); };

@@ -37,7 +37,7 @@ export async function generateQqGroupReplies(group, userText) {
 
 export async function generateTiebaFeed(barName) {
     const messages = renderPromptMessages('tiebaFeed', { bar: barName, context: getStoryContextBrief() });
-    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9, maxTokens: 860 });
+    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9, maxTokens: 2600 });
     const data = parseJsonLoose(raw);
     const posts = Array.isArray(data?.posts) ? data.posts : [];
     const st = getChatState();
@@ -76,7 +76,7 @@ export async function generateTiebaReplies(post, userReplyText) {
 
 export async function generateDouyinFeed() {
     const messages = renderPromptMessages('douyinFeed', { context: getStoryContextBrief() });
-    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9, maxTokens: 860 });
+    const raw = await runLifeLinkAi({ task: 'community', messages, temperature: 0.9, maxTokens: 2600 });
     const data = parseJsonLoose(raw);
     const list = Array.isArray(data?.videos) ? data.videos : [];
     return list.filter((v) => v?.title).slice(0, 3).map((v) => ({

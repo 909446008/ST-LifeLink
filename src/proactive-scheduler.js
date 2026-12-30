@@ -101,7 +101,8 @@ export async function runProactiveNow(preferredApp = '') {
     const candidates = preferredApp
         ? [preferredApp]
         : APP_KEYS.filter((k) => resolveEffectiveAppPolicy(k).mode !== 'off');
-    const pool = candidates.length > 0 ? candidates : (p?.enabled ? APP_KEYS : ['wechat', 'quest']);
+    if (!preferredApp && p?.enabled && candidates.length === 0) return null;
+    const pool = candidates.length > 0 ? candidates : ['wechat', 'quest'];
     const picked = pool[Math.floor(Math.random() * pool.length)];
     return executeAppPush(picked);
 }

@@ -4,9 +4,11 @@
 
 import { escapeHtml } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
+import { registerSessionResetHook } from './storage.js';
 
 let zSeed = 20;
 const windows = []; // { id, appId, title, x, y, w, h, z, minimized, maximized }
+registerSessionResetHook(() => { windows.length = 0; });
 
 export function snapshotScrollPositions(rootEl) {
     const map = new Map();

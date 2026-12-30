@@ -4,7 +4,7 @@
 
 import { escapeHtml, bindSoftConfirm, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings, LIFELINK_TASKS, addLocalAiProfile, deleteLocalAiProfile, exportLifeLinkSettings } from './settings.js';
-import { getChatState, createEmptyChatState } from './storage.js';
+import { getChatState, createEmptyChatState, triggerSessionResetHooks } from './storage.js';
 import { listAvailableModelChoices, fetchModelsForLocalProfile, testLocalAiProfile } from './ai-router.js';
 import { getEffectiveMvuPaths, syncFromMvuToLifeLink } from './mvu-sync.js';
 import { scanStoryFloorAndSync, syncPromptInjectionToST } from './story-sync.js';
@@ -94,7 +94,9 @@ export function renderSettingsApp(root, { rerender, notify }) {
             notify('已导出脱敏配置');
         };
         bindSoftConfirm(body.querySelector('#ll-s-reset'), () => {
-            Object.assign(getChatState(), createEmptyChatState()); saveSettings(); syncPromptInjectionToST(); rerender(); notify('当前会话数据已重置');
+            Object.assign(getChatState(), createEmptyChatState());
+            triggerSessionResetHooks();
+            saveSettings(); syncPromptInjectionToST(); rerender(); notify('当前会话数据已重置');
         });
         return;
     }

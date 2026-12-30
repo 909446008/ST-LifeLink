@@ -187,11 +187,24 @@ export async function runProactiveAppAction(appKey) {
     if (appKey === 'moments' && friends.length > 0) {
         const peer = friends[Math.floor(Math.random() * friends.length)];
         const post = await generateMomentPost(peer);
-        st.moments.unshift(post);
+        const item = {
+            id: uid('mom'),
+            author: peer.name,
+            norm: peer.norm,
+            text: post.text,
+            mood: post.mood || '日常',
+            imagePrompt: post.imagePrompt || '',
+            imageRef: '',
+            time: st.worldTime.time,
+            likes: [],
+            comments: [],
+            createdAt: Date.now(),
+        };
+        st.moments.unshift(item);
         saveChatState();
-        recordPendingStoryEvent(`${peer.name}发了新朋友圈：「${post.text.slice(0, 36)}」`, { type: 'moments', tier: 'ambient' });
+        recordPendingStoryEvent(`${peer.name}发了新朋友圈：「${item.text.slice(0, 36)}」`, { type: 'moments', tier: 'ambient' });
         syncPromptInjectionToST();
-        return { app: 'wechat', title: `${peer.name} 发了朋友圈`, body: post.text.slice(0, 40), subView: 'moments' };
+        return { app: 'wechat', title: `${peer.name} 发了朋友圈`, body: item.text.slice(0, 40), subView: 'moments' };
     }
     if (appKey === 'community') {
         if (Math.random() < 0.5) {

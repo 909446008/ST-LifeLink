@@ -4,7 +4,7 @@
 
 import { escapeHtml, getSTContext } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
-import { getChatState, saveChatState, recordPendingStoryEvent } from './storage.js';
+import { getChatState, saveChatState, recordPendingStoryEvent, registerSessionResetHook } from './storage.js';
 import { enqueueViaTts, stopTtsPlayback } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateDouyinFeed, generateLiveDanmakuBatch } from './community-engine.js';
@@ -13,6 +13,7 @@ import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 
 let dyMode = 'feed';
 let cmtDrawerOpen = false;
+registerSessionResetHook(() => { dyMode = 'feed'; cmtDrawerOpen = false; });
 
 export function renderDouyinApp(root, { rerender, notify }) {
     const st = getChatState();
@@ -155,11 +156,13 @@ export function renderDouyinApp(root, { rerender, notify }) {
     };
     if (cmtDrawerOpen) {
         body.querySelector('#ll-dy-cclose').onclick = () => { cmtDrawerOpen = false; rerender(); };
-        body.querySelector('#ll-dy-csend').onclick = () => {
+        const sendCmt = () => {
             const inp = body.querySelector('#ll-dy-cin'); if (!inp.value.trim()) return;
             v.comments.push({ author: userName, text: inp.value.trim() });
-            recordPendingStoryEvent(`你在抖音给「${v.author}」评论：「${inp.value.trim().slice(0, 45)}」`, { type: 'douyin' });
+            recordPendingStoryEvent(`你在抖音给「${v.author}」评论：「${inp.value.trim().slice(0, 45)}」`, { type: 'douyin', tier: 'ambient' });
             saveChatState(); syncPromptInjectionToST(); rerender();
         };
+        body.querySelector('#ll-dy-csend').onclick = sendCmt;
+        body.querySelector('#ll-dy-cin').onkeydown = (e) => { if (e.key === 'Enter') sendCmt(); };
     }
 }

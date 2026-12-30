@@ -89,6 +89,14 @@ export function getBridgeThemeMode() {
 }
 
 let localAudio = null;
+let localAudioTempUrl = '';
+
+function releaseTempAudioUrl() {
+    if (localAudioTempUrl) {
+        try { URL.revokeObjectURL(localAudioTempUrl); } catch { /* ignore */ }
+        localAudioTempUrl = '';
+    }
+}
 
 export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId = '', onStart = null, onEnd = null, onError = null } = {}) {
     const clean = String(text || '').trim();
@@ -97,14 +105,15 @@ export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId 
     const mode = s.ttsMode || 'bridge';
     const b = getBubbleBridge();
 
-    const playBlobUrl = (url, fallbackFn) => {
+    const playBlobUrl = (url, fallbackFn, isTemp = false) => {
         stopTtsPlayback();
+        if (isTemp) localAudioTempUrl = url;
         onStart?.();
         const a = new Audio(url);
         localAudio = a;
-        a.onended = () => { if (localAudio === a) localAudio = null; onEnd?.(); };
-        a.onerror = () => { if (localAudio === a) localAudio = null; fallbackFn(new Error('浏览器音频解码失败')); };
-        a.play().catch((e) => fallbackFn(new Error(e?.message || '浏览器拦截自动播放，请再次点击')));
+        a.onended = () => { if (localAudio === a) { localAudio = null; releaseTempAudioUrl(); } onEnd?.(); };
+        a.onerror = () => { if (localAudio === a) { localAudio = null; releaseTempAudioUrl(); } fallbackFn(new Error('浏览器音频解码失败')); };
+        a.play().catch((e) => { if (localAudio === a) { localAudio = null; releaseTempAudioUrl(); } fallbackFn(new Error(e?.message || '浏览器拦截自动播放，请再次点击')); });
     };
 
     const playBrowser = (prevErr = null) => {
@@ -165,8 +174,9 @@ export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId 
                 if (!blob || blob.size < 200) throw new Error('返回音频为空');
                 return blob;
             }).then(async (blob) => {
+                const isTemp = !audioId;
                 const cachedUrl = audioId ? await saveVoiceBlob(audioId, blob) : URL.createObjectURL(blob);
-                playBlobUrl(cachedUrl, (e) => { onEnd?.(); onError?.(e); });
+                playBlobUrl(cachedUrl, (e) => { onEnd?.(); onError?.(e); }, isTemp);
             }).catch((err) => {
                 onEnd?.();
                 onError?.(err);
@@ -210,6 +220,7 @@ export async function generateCoverViaBridge(prompt) {
 
 export function stopTtsPlayback() {
     if (localAudio) { try { localAudio.pause(); localAudio.src = ''; } catch { /* ignore */ } localAudio = null; }
+    releaseTempAudioUrl();
     const b = getBubbleBridge();
     if (b?.tts && typeof b.tts.stop === 'function') b.tts.stop();
     if (typeof window !== 'undefined' && window.speechSynthesis) {

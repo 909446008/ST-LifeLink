@@ -169,7 +169,7 @@ export async function scanStoryFloorAndSync({ floorIndex = null, onNotify = null
             if (!c?.name) continue;
             const exist = st.contacts.find((x) => x.norm === normalizeName(c.name));
             const nextStatus = c.action === 'friend_request' ? 'pending' : (c.action === 'friend' ? 'friend' : (exist?.status || 'discovered'));
-            const nextAff = Math.max(0, Math.min(100, (exist?.affection ?? 50) + (Number(c.affectionDelta) || 0)));
+            const nextAff = Math.max(-100, Math.min(100, (exist?.affection ?? 50) + (Number(c.affectionDelta) || 0)));
             upsertContact({ name: c.name, relation: c.relation || undefined, gender: c.gender || undefined, status: nextStatus, affection: nextAff });
             if (c.action === 'friend_request' && onNotify) {
                 onNotify({ title: '新的好友申请', body: `${c.name} 请求添加你为微信好友`, app: 'contacts' });

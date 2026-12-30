@@ -77,6 +77,13 @@ export async function testLocalAiProfile(profile) {
     return { ok: true, ms: Math.round(performance.now() - t0) };
 }
 
+function extractMessageText(msg) {
+    const c = msg?.content;
+    if (typeof c === 'string') return c;
+    if (Array.isArray(c)) return c.map((p) => (typeof p === 'string' ? p : (p?.text || ''))).join('');
+    return '';
+}
+
 async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens, timeoutMs }) {
     const url = resolveOpenAiUrl(profile.apiUrl);
     if (!url || !profile.model) throw new Error(`独立模型「${profile.name}」未配置接口地址或模型名`);
@@ -88,21 +95,33 @@ async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, im
     const bodyMsgs = Array.isArray(messages) && messages.length > 0
         ? messages
         : [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), userMsg];
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), timeoutMs);
-    try {
-        const res = await fetch(url, {
-            method: 'POST',
-            headers,
-            signal: ctl.signal,
-            body: JSON.stringify({ model: profile.model, temperature, max_tokens: maxTokens, messages: bodyMsgs }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        return String(data?.choices?.[0]?.message?.content || '');
-    } finally {
-        clearTimeout(timer);
+
+    const doReq = async (budget) => {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), timeoutMs);
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers,
+                signal: ctl.signal,
+                body: JSON.stringify({ model: profile.model, temperature, max_tokens: budget, messages: bodyMsgs }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            const choice = data?.choices?.[0];
+            return { text: extractMessageText(choice?.message), finish: choice?.finish_reason || '' };
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
+    const first = await doReq(maxTokens);
+    // 兼容带思维链（reasoning_tokens）的模型：若因预算全耗在思考上导致正文为空，自动扩预算重试一次
+    if (!first.text.trim() && first.finish === 'length' && maxTokens < 3600) {
+        const retry = await doReq(Math.min(4096, Math.max(2400, maxTokens * 2)));
+        return retry.text;
     }
+    return first.text;
 }
 
 async function callStQuiet({ systemPrompt, userPrompt, messages, maxTokens }) {
@@ -129,9 +148,11 @@ export async function runLifeLinkAi({
     messages = null,
     imageDataUrl = '',
     temperature = 0.7,
-    maxTokens = 700,
-    timeoutMs = 35000,
+    maxTokens = 1600,
+    timeoutMs = 45000,
 }) {
+    // 思考模型（如 DeepSeek/GLM 推理档）会将 reasoning_tokens 计入 max_tokens，设定安全下限防止正文被截空
+    const safeMaxTokens = Math.max(1600, Number(maxTokens) || 1600);
     const multimodalMsgs = (!messages && imageDataUrl)
         ? [
             ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
@@ -141,27 +162,27 @@ export async function runLifeLinkAi({
     const ref = resolveModelRefForTask(task);
     if (ref.startsWith('bridge:')) {
         const profileId = ref.slice(7);
-        return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens, timeoutMs, profileId });
+        return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens: safeMaxTokens, timeoutMs, profileId });
     }
     if (ref.startsWith('local:')) {
         const lid = ref.slice(6);
         const lp = (getSettings().localAiProfiles || []).find((x) => x.id === lid);
         if (!lp) throw new Error('所选独立模型已被删除，请重新指定');
-        return await callLocalOpenAi(lp, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens, timeoutMs });
+        return await callLocalOpenAi(lp, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens: safeMaxTokens, timeoutMs });
     }
     if (ref === 'st_quiet') {
-        return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens });
+        return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens: safeMaxTokens });
     }
     if (hasBubbleBridge()) {
         const bps = getBridgeAiProfiles();
         const preferred = bps.find((p) => p.provider === 'custom_openai' && p.model) || bps[0];
         if (preferred) {
-            return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens, timeoutMs, profileId: preferred.id });
+            return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens: safeMaxTokens, timeoutMs, profileId: preferred.id });
         }
     }
     const firstLocal = (getSettings().localAiProfiles || []).find((p) => p.apiUrl && p.model);
     if (firstLocal) {
-        return await callLocalOpenAi(firstLocal, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens, timeoutMs });
+        return await callLocalOpenAi(firstLocal, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens: safeMaxTokens, timeoutMs });
     }
-    return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens });
+    return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens: safeMaxTokens });
 }

@@ -306,7 +306,6 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
     display: flex; align-items: center; justify-content: space-between; padding: 8px 12px;
     background: var(--ll-panel); border-bottom: 1px solid var(--ll-border-soft); flex: 0 0 auto;
 }
-.ll-back-home { border: none; background: transparent; color: var(--ll-acc); font-size: 13px; font-weight: 600; cursor: pointer; padding: 2px 4px; }
 .ll-single-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 
 /* macOS 多窗口系统 */
@@ -325,16 +324,8 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 }
 .ll-mac-titlebar:active { cursor: grabbing; }
 .ll-mac-lights { display: flex; align-items: center; gap: 7px; }
-.ll-tl { width: 12px; height: 12px; border-radius: 50%; border: none; padding: 0; cursor: pointer; }
-.ll-tl-red { background: #ff5f57; }
-.ll-tl-yel { background: #febc2e; }
-.ll-tl-grn { background: #28c840; }
 .ll-mac-wtitle { font-size: 12.5px; font-weight: 700; color: var(--ll-fg); }
 .ll-mac-wbody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.ll-mac-rz {
-    position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; z-index: 5;
-    background: linear-gradient(135deg, transparent 55%, var(--ll-muted) 55%, transparent 72%); opacity: 0.45;
-}
 
 /* 分段设置页与状态提示 */
 .ll-set-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -383,7 +374,11 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 #ll-overlay .ll-btn-pri, .ll-dlg-mask .ll-btn-pri { background: var(--ll-acc); border-color: transparent; color: #fff; font-weight: 600; }
 #ll-overlay .ll-btn-danger, .ll-dlg-mask .ll-btn-danger { color: #f87171; border-color: rgba(248, 113, 113, 0.35); background: rgba(239, 68, 68, 0.10); }
 #ll-overlay .ll-btn-danger.is-armed { background: #ef4444; color: #fff; border-color: #ef4444; }
-#ll-overlay .ll-link-btn { border: none; background: transparent; color: var(--ll-acc); font-size: 11.5px; padding: 0; cursor: pointer; text-decoration: underline; }
+#ll-overlay .ll-link-btn {
+    border: 1px solid var(--ll-border-soft); background: var(--ll-sub); color: var(--ll-muted);
+    font-size: 11px; padding: 3px 9px; border-radius: 999px; cursor: pointer; text-decoration: none;
+}
+#ll-overlay .ll-link-btn:hover { color: var(--ll-acc); border-color: var(--ll-acc); background: var(--ll-acc-soft); }
 .ll-input, .ll-select {
     width: 100%; padding: 7px 10px; border-radius: 9px;
     border: 1px solid var(--ll-border); background: var(--ll-sub); color: var(--ll-fg); font-size: 13px; outline: none;
@@ -463,8 +458,14 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-tx-note { font-size: 11px; opacity: 0.9; margin-top: 2px; }
 .ll-msg-voice-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .ll-msg-row.is-me .ll-msg-voice-wrap { align-items: flex-end; }
-.ll-msg-voice { display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; min-width: 132px; padding: 8px 13px; border-radius: 12px; border: 1px solid var(--ll-border-soft); background: var(--ll-peer-bg); color: var(--ll-peer-fg); font-size: 13px; font-weight: 600; cursor: pointer; }
-.ll-msg-voice.is-playing { border-color: var(--ll-acc); box-shadow: 0 0 0 2px var(--ll-acc-soft); }
+#ll-overlay .ll-msg-voice {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 14px;
+    min-width: 136px; padding: 8px 13px; border-radius: 13px;
+    border: 1px solid var(--ll-border); background: var(--ll-peer-bg); color: var(--ll-peer-fg);
+    font-size: 13px; font-weight: 600; cursor: pointer;
+}
+#ll-overlay .ll-msg-row.is-me .ll-msg-voice { background: var(--ll-me-bg); color: var(--ll-me-fg); border-color: transparent; }
+#ll-overlay .ll-msg-voice.is-playing { border-color: var(--ll-acc); box-shadow: 0 0 0 2px var(--ll-acc-soft); }
 .ll-voice-st { font-size: 11px; font-weight: 400; color: var(--ll-muted); }
 .ll-voice-txt { font-size: 12px; background: var(--ll-sub); padding: 6px 9px; border-radius: 8px; max-width: 240px; line-height: 1.5; }
 
@@ -493,7 +494,9 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-mom-txt { font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
 .ll-mom-acts { display: flex; gap: 6px; }
 .ll-mom-cmts { padding: 6px 8px; border-radius: 8px; background: var(--ll-sub); font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
-.ll-wallet-hero { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: 14px; background: linear-gradient(135deg, #059669, #0d9488); color: #fff; }
+.ll-wallet-hero { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-radius: 14px; background: linear-gradient(135deg, #059669, #0d9488); color: #fff; }
+#ll-overlay .ll-wallet-hero .ll-btn-xs { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.28); color: #fff; }
+#ll-overlay .ll-wallet-hero .ll-btn-pri { background: rgba(255, 255, 255, 0.92); border-color: transparent; color: #065f46; }
 .ll-wallet-hero small { font-size: 11.5px; opacity: 0.88; }
 .ll-wallet-num { font-size: 24px; font-weight: 800; margin-top: 2px; }
 .ll-num-pos { color: #22c55e; font-size: 13px; }
@@ -583,7 +586,7 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 /* 沉浸式抖音全屏流与底部评论抽屉 */
 .ll-dy-full {
     flex: 1 1 auto; margin: 0; padding: 14px; color: #f8fafc;
-    background: linear-gradient(160deg, #171c2b, #0c101b);
+    background: radial-gradient(circle at 50% 34%, rgba(99, 102, 241, 0.24), transparent 56%), linear-gradient(160deg, #171c2b, #0c101b);
     display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
 }
 .ll-dy-act {

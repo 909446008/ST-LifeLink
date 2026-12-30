@@ -9,6 +9,8 @@ import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
 import { svgIcon } from './ui-icons.js';
 import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
 import { setDanmakuJumpHandler, emitDanmakuNotice } from './ui-danmaku.js';
+import { stopTtsPlayback } from './bridge-client.js';
+import { closeActiveCustomSelect } from './ui-select.js';
 import { renderWeChatApp } from './ui-wechat.js';
 import { renderQqApp } from './ui-qq.js';
 import { renderTiebaApp } from './ui-tieba.js';
@@ -122,6 +124,8 @@ export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '', su
 }
 
 export function closeLifeLinkShell() {
+    closeActiveCustomSelect();
+    stopTtsPlayback();
     if (overlayEl) { overlayEl.remove(); overlayEl = null; shellDragApi = null; }
     updateFabBadge();
 }
@@ -140,13 +144,36 @@ function appIconHtml(a, unread = 0, running = false) {
     `;
 }
 
+function syncShellChromeOnly() {
+    if (!overlayEl) return;
+    const st = getChatState();
+    const mode = getEffectiveShellMode();
+    const clockEl = overlayEl.querySelector('#ll-clock');
+    if (clockEl) {
+        clockEl.textContent = mode === 'phone' ? (st.worldTime.time || '09:30') : formatWorldClock(st.worldTime);
+    }
+    const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
+    if (qBtn && mode === 'desktop') {
+        const qCount = (st.quests || []).filter((q) => q.status === 'active').length;
+        qBtn.textContent = qCount > 0 ? `委托 ${qCount}` : '委托';
+    }
+    updateFabBadge();
+}
+
 function renderAppInto(appId, container) {
+    const rerenderLocal = () => {
+        if (!container?.isConnected) { renderShellContent(); return; }
+        const snap = snapshotScrollPositions(container);
+        renderAppInto(appId, container);
+        restoreScrollPositions(container, snap);
+        syncShellChromeOnly();
+    };
     const deps = {
         activePeerNorm,
         setActivePeer: (n) => { activePeerNorm = n; },
         subView: wechatSubView,
         setSubView: (v) => { wechatSubView = v; },
-        rerender: () => renderShellContent(),
+        rerender: appId === 'settings' ? () => renderShellContent() : rerenderLocal,
         notify: showToastNotice,
         openWeChatWith: (norm) => {
             activePeerNorm = norm;

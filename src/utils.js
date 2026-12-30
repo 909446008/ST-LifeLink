@@ -43,10 +43,10 @@ export function deepClone(obj) {
 }
 
 export function parseJsonLoose(raw) {
-    const text = String(raw || '').trim();
-    if (!text) return null;
-    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const body = fenced ? fenced[1].trim() : text;
+    const cleaned = String(raw || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (!cleaned) return null;
+    const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const body = fenced ? fenced[1].trim() : cleaned;
     try { return JSON.parse(body); } catch { /* fallthrough */ }
     const objMatch = body.match(/\{[\s\S]*\}/);
     if (objMatch) {
@@ -61,9 +61,12 @@ export function parseJsonLoose(raw) {
 
 export function formatMoney(amount, currency = '¥') {
     const num = Number(amount) || 0;
-    const fixed = Number.isInteger(num) ? String(num) : num.toFixed(2);
-    if (/^[¥$€£]$/.test(currency)) return `${currency}${fixed}`;
-    return `${fixed} ${currency}`;
+    const neg = num < 0;
+    const abs = Math.abs(num);
+    const fixed = Number.isInteger(abs) ? String(abs) : abs.toFixed(2);
+    const sign = neg ? '-' : '';
+    if (/^[¥$€£]$/.test(currency)) return `${sign}${currency}${fixed}`;
+    return `${sign}${fixed} ${currency}`;
 }
 
 export function formatWorldClock(wt) {
