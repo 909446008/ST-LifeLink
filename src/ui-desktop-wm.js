@@ -71,6 +71,27 @@ export function closeDesktopWindow(appId) {
     if (idx >= 0) windows.splice(idx, 1);
 }
 
+export function tileDesktopWindows(stageRect) {
+    const vis = windows.filter((w) => !w.minimized);
+    if (vis.length === 0) return;
+    const sw = Math.max(640, stageRect?.width || 960);
+    const sh = Math.max(420, stageRect?.height || 600);
+    const cols = vis.length === 1 ? 1 : (vis.length <= 4 ? 2 : 3);
+    const rows = Math.ceil(vis.length / cols);
+    const gap = 10;
+    const cw = Math.floor((sw - gap * (cols + 1)) / cols);
+    const ch = Math.floor((sh - gap * (rows + 1)) / rows);
+    vis.forEach((w, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        w.maximized = false;
+        w.x = gap + col * (cw + gap);
+        w.y = gap + row * (ch + gap);
+        w.w = cw;
+        w.h = ch;
+    });
+}
+
 export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange }) {
     const scrollSnap = snapshotScrollPositions(stageEl);
     stageEl.innerHTML = '';
@@ -112,8 +133,13 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
         el.querySelector('.ll-tl-yel').onclick = (e) => { e.stopPropagation(); win.minimized = true; onStateChange(); };
         el.querySelector('.ll-tl-grn').onclick = (e) => { e.stopPropagation(); win.maximized = !win.maximized; onStateChange(); };
 
-        // 拖动标题栏挪动窗口
+        // 拖动标题栏挪动窗口（双击最大化/还原）
         const bar = el.querySelector('.ll-mac-titlebar');
+        bar.addEventListener('dblclick', (e) => {
+            if (e.target.closest('button')) return;
+            win.maximized = !win.maximized;
+            onStateChange();
+        });
         bar.addEventListener('pointerdown', (e) => {
             if (win.maximized || e.target.closest('button')) return;
             const sx = e.clientX, sy = e.clientY, ox = win.x, oy = win.y;

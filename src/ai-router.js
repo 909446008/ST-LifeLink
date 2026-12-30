@@ -42,9 +42,39 @@ export function resolveModelRefForTask(taskId) {
 
 function resolveOpenAiUrl(rawUrl) {
     let u = String(rawUrl || '').trim().replace(/\/+$/, '');
-    u = u.replace(/\/chat\/completions$/i, '').replace(/\/+$/, '');
+    u = u.replace(/\/chat\/completions$/i, '').replace(/\/models$/i, '').replace(/\/+$/, '');
     if (!u) return '';
     return /\/v\d+(?:beta\d*)?$/i.test(u) ? `${u}/chat/completions` : `${u}/v1/chat/completions`;
+}
+
+function resolveModelsUrl(rawUrl) {
+    const chatUrl = resolveOpenAiUrl(rawUrl);
+    return chatUrl ? chatUrl.replace(/\/chat\/completions$/i, '/models') : '';
+}
+
+export async function fetchModelsForLocalProfile(profile) {
+    const url = resolveModelsUrl(profile?.apiUrl || '');
+    if (!url) throw new Error('请先填写接口地址');
+    const headers = {};
+    if ((profile.apiKey || '').trim()) headers.Authorization = `Bearer ${profile.apiKey.trim()}`;
+    const res = await fetch(url, { method: 'GET', headers });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const list = Array.isArray(data?.data) ? data.data.map((x) => x.id).filter(Boolean) : [];
+    if (list.length === 0) throw new Error('接口未返回模型列表');
+    return Array.from(new Set(list)).sort();
+}
+
+export async function testLocalAiProfile(profile) {
+    const t0 = performance.now();
+    await callLocalOpenAi(profile, {
+        systemPrompt: 'Reply OK only.',
+        userPrompt: 'Ping',
+        temperature: 0,
+        maxTokens: 12,
+        timeoutMs: 15000,
+    });
+    return { ok: true, ms: Math.round(performance.now() - t0) };
 }
 
 async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens, timeoutMs }) {

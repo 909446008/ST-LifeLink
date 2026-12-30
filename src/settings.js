@@ -41,6 +41,12 @@ export function createDefaultSettings() {
         liteModelRef: 'auto',
         taskModelRefs: {}, // taskId -> modelRef
         localAiProfiles: [], // 独立安装时可自配 OpenAI 兼容端点
+        // 生图通道与配额
+        imageChannel: 'bridge', // bridge（复用 BubbleSkin）| independent（独立生图）
+        bridgeImageProfileId: '',
+        autoGenImageLimit: 1, // 每波内容自动生图张数（0=全手动，1~3=自动生前N张）
+        independentImage: { engine: 'metheus', apiUrl: '/_metheus/img/generate', apiKey: '', model: 'MOSS', width: 512, height: 512, steps: 4 },
+        customPrompts: {},
         // 语音通道（bridge=优先复用 BubbleSkin | independent=独立 OpenAI/Edge-TTS 接口 | browser=浏览器内置）
         ttsMode: 'bridge',
         ttsApiUrl: '/_edgetts/v1/audio/speech',
@@ -127,6 +133,7 @@ export function exportLifeLinkSettings({ includeSecrets = false } = {}) {
     const copy = deepClone(getSettings());
     if (!includeSecrets) {
         for (const p of (copy.localAiProfiles || [])) p.apiKey = '';
+        if (copy.independentImage) copy.independentImage.apiKey = '';
         copy.ttsApiKey = '';
         copy.sttApiKey = '';
     }

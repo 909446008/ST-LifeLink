@@ -7,6 +7,7 @@ import { getChatState, saveChatState, upsertContact, syncContactsFromBubbleBridg
 import { getBridgeCharacterAvatars, pushCharacterInfoToBubbleSkin, hasBubbleBridge } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { mountAvatarEl } from './ui-wechat-parts.js';
+import { openFormDialog } from './ui-dialog.js';
 
 export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
     const st = getChatState();
@@ -37,11 +38,17 @@ export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
         };
     }
 
-    root.querySelector('#ll-ct-add').onclick = () => {
-        const name = window.prompt('输入联系人姓名：', '');
-        if (!name || !name.trim()) return;
-        const rel = window.prompt('输入关系备注（可选）：', '熟人') || '';
-        upsertContact({ name: name.trim(), relation: rel.trim(), status: 'friend' });
+    root.querySelector('#ll-ct-add').onclick = async () => {
+        const res = await openFormDialog({
+            title: '添加联系人',
+            fields: [
+                { name: 'name', label: '姓名', required: true },
+                { name: 'rel', label: '关系备注', value: '熟人' },
+            ],
+            submitText: '添加',
+        });
+        if (!res?.name) return;
+        upsertContact({ name: res.name, relation: res.rel || '', status: 'friend' });
         rerender();
     };
 

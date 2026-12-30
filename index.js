@@ -8,9 +8,10 @@ import { syncContactsFromBubbleBridge } from './src/storage.js';
 import { syncFromMvuToLifeLink } from './src/mvu-sync.js';
 import { syncPromptInjectionToST, markPendingEventsSynced, scanStoryFloorAndSync } from './src/story-sync.js';
 import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanner, updateFabBadge } from './src/ui-shell.js';
+import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.0.0';
+const ASSET_VERSION = '2.1.0';
 let initialized = false;
 
 function mountWandMenuEntry() {
@@ -84,6 +85,7 @@ function bootstrap() {
         getSettings();
         mountLifeLinkFab();
         mountWandMenuEntry();
+        installLifeLinkBridge();
         syncContactsFromBubbleBridge();
         syncFromMvuToLifeLink();
         syncPromptInjectionToST();

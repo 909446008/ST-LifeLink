@@ -18,6 +18,7 @@ import {
 import { runLifeLinkAi } from './ai-router.js';
 import { pushCharacterInfoToBubbleSkin } from './bridge-client.js';
 import { syncFromMvuToLifeLink } from './mvu-sync.js';
+import { renderPromptMessages } from './prompts.js';
 
 const PROMPT_KEY = 'st_lifelink_sync';
 let scanningFloor = false;
@@ -135,25 +136,15 @@ export async function scanStoryFloorAndSync({ floorIndex = null, onNotify = null
     scanningFloor = true;
     try {
         const userName = ctx?.name1 || '用户';
-        const sys = [
-            '你是剧情手机状态同步引擎。请阅读单楼剧情文本，只提取实际发生的增量事件，严格输出一个 JSON 对象，不要解释。',
-            '字段定义（无变化留空数组或 null）：',
-            '{',
-            '  "worldTime": { "date": "YYYY-MM-DD或第N天", "weekday": "周几", "time": "HH:MM" } | null,',
-            '  "contacts": [{ "name": "角色名", "relation": "关系", "gender": "male|female|unknown", "action": "friend_request|friend|discovered", "affectionDelta": 0 }],',
-            '  "messages": [{ "peer": "对方姓名", "sender": "user|npc", "text": "正文提到的手机消息", "amount": 0 }],',
-            '  "notes": [{ "title": "标题", "content": "内容", "isTodo": true }],',
-            '  "calendar": [{ "date": "日期", "time": "时段", "title": "约定事项", "relatedName": "相关人" }],',
-            '  "backpack": [{ "name": "物品名", "qtyDelta": 1, "desc": "简述", "estimatedPrice": 50 }],',
-            '  "charUpdates": [{ "name": "角色名", "identity": "", "appearance": "", "outfit": "", "personality": "", "relationship": "", "gender": "male|female|unknown" }]',
-            '}',
-            '只记录正文明确出现的内容，禁止凭空编造。',
-        ].join('\n');
-
+        const messages = renderPromptMessages('storyScan', {
+            user: userName,
+            time: `${st.worldTime.date} ${st.worldTime.time}`,
+            currency: st.wallet.currency,
+            floorText: String(msg.mes).slice(0, 2600),
+        });
         const raw = await runLifeLinkAi({
             task: 'storyScan',
-            systemPrompt: sys,
-            userPrompt: `当前用户：${userName}\n当前剧情时钟：${st.worldTime.date} ${st.worldTime.time}\n货币单位：${st.wallet.currency}\n\n【本楼正文】\n${String(msg.mes).slice(0, 2600)}`,
+            messages,
             temperature: 0.15,
             maxTokens: 750,
             timeoutMs: 32000,

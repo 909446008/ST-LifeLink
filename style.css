@@ -450,3 +450,99 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
     .ll-shell-rz { display: none; }
     .ll-menubar { cursor: default; padding: 8px 12px; }
 }
+
+/* v2.1.0 新增：内置轻表单弹窗、图片灯箱、朋友圈封面与占位生图卡、贴吧横幅、沉浸抖音、真月历网格、iOS 灵动岛 */
+.ll-svg { display: inline-block; vertical-align: -2px; flex: 0 0 auto; }
+.ll-island {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 72px; height: 18px; border-radius: 999px; background: #0a0c12;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.ll-island i { width: 8px; height: 8px; border-radius: 50%; background: rgba(59, 130, 246, 0.42); margin-left: 36px; }
+.ll-wc-wrap.is-phone-stack .ll-wc-side { width: 100%; max-height: none; flex: 1 1 auto; border-right: none; border-bottom: none; }
+.ll-wc-wrap.is-phone-stack .ll-wc-list { flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 8px; }
+.ll-wc-wrap.is-phone-stack .ll-wc-peer { width: 100%; }
+
+.ll-dlg-mask {
+    position: fixed; inset: 0; z-index: 100080; background: rgba(6, 8, 15, 0.56); backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+    --ll-panel: #1b1e2b; --ll-sub: #232738; --ll-fg: #edf0f8; --ll-muted: #93a0b8; --ll-border: rgba(255,255,255,0.12); --ll-acc: #3b82f6;
+}
+.ll-dlg-mask.is-light { --ll-panel: #ffffff; --ll-sub: #f3f4f8; --ll-fg: #141824; --ll-muted: #647087; --ll-border: rgba(15,23,42,0.12); }
+.ll-dlg-card, .ll-lb-card {
+    width: min(400px, 100%); max-height: min(86dvh, 620px); overflow-y: auto;
+    background: var(--ll-panel); color: var(--ll-fg); border: 1px solid var(--ll-border);
+    border-radius: 16px; padding: 14px 16px; box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+    display: flex; flex-direction: column; gap: 10px;
+}
+.ll-lb-card { width: min(560px, 100%); }
+.ll-lb-img { width: 100%; max-height: 70dvh; object-fit: contain; border-radius: 10px; background: rgba(0,0,0,0.25); }
+.ll-dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ll-dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.ll-var-bar { display: flex; flex-wrap: wrap; gap: 5px; }
+.is-muted-card { opacity: 0.55; }
+.ll-plus-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+
+/* 朋友圈封面、配图与生图占位卡 */
+.ll-mom-cover {
+    position: relative; height: 118px; border-radius: 14px; margin-bottom: 14px; flex: 0 0 auto;
+    background: linear-gradient(135deg, #312e81, #0ea5e9 70%, #10b981);
+}
+.ll-mom-me { position: absolute; right: 12px; bottom: -14px; display: flex; align-items: center; gap: 8px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+.ll-mom-me .ll-av { width: 46px; height: 46px; border-radius: 12px; border: 2px solid var(--ll-panel); }
+.ll-mom-row { display: flex; align-items: flex-start; gap: 10px; }
+.ll-mom-photo { width: 100%; max-width: 240px; max-height: 200px; object-fit: cover; border-radius: 10px; border: 1px solid var(--ll-border-soft); cursor: pointer; display: block; }
+.ll-img-placeholder {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px;
+    border-radius: 10px; background: var(--ll-sub); border: 1px dashed var(--ll-border); font-size: 11.5px; color: var(--ll-muted);
+}
+
+/* 贴吧吧头横幅 */
+.ll-tb-banner {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px;
+    background: linear-gradient(135deg, rgba(59,130,246,0.22), rgba(99,102,241,0.16));
+    border: 1px solid var(--ll-border);
+}
+.ll-tb-bico {
+    width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(145deg,#3b82f6,#4f46e5);
+    color: #fff; font-size: 17px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+}
+
+/* 沉浸式抖音全屏流与底部评论抽屉 */
+.ll-dy-full {
+    flex: 1 1 auto; margin: 0; padding: 14px; color: #f8fafc;
+    background: linear-gradient(160deg, #171c2b, #0c101b);
+    display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
+}
+.ll-dy-act {
+    border: none; background: rgba(0, 0, 0, 0.36); color: #fff; backdrop-filter: blur(8px);
+    width: 44px; height: 44px; border-radius: 50%; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 1px; font-size: 10px; cursor: pointer;
+}
+.ll-dy-act.is-liked { color: #f43f5e; }
+.ll-dy-act.is-on { background: var(--ll-acc); }
+.ll-dy-sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; max-height: 58%;
+    background: var(--ll-panel); border-top: 1px solid var(--ll-border); border-radius: 16px 16px 0 0;
+    padding: 12px; display: flex; flex-direction: column; z-index: 6; box-shadow: 0 -10px 30px rgba(0,0,0,0.4);
+}
+.ll-dy-slist { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.ll-live-pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+    background: #ef4444; color: #fff; font-size: 10.5px; font-weight: 700;
+}
+
+/* 真月历网格 */
+.ll-cal-box { background: var(--ll-card); border: 1px solid var(--ll-border-soft); border-radius: 14px; padding: 10px 12px; }
+.ll-cal-month { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.ll-cal-wk, .ll-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.ll-cal-wk { font-size: 11px; color: var(--ll-muted); margin-bottom: 4px; }
+.ll-cal-cell {
+    position: relative; border: none; background: transparent; color: var(--ll-fg);
+    height: 32px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.ll-cal-cell.is-empty { pointer-events: none; }
+.ll-cal-cell.is-today { background: var(--ll-acc); color: #fff; font-weight: 700; }
+.ll-cal-cell.is-picked:not(.is-today) { background: var(--ll-acc-soft); color: var(--ll-acc); font-weight: 700; }
+.ll-cal-dot { width: 4px; height: 4px; border-radius: 50%; background: #f59e0b; position: absolute; bottom: 3px; }

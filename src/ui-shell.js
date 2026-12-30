@@ -6,6 +6,7 @@ import { escapeHtml, formatWorldClock, formatMoney, isMobileViewport } from './u
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, syncContactsFromBubbleBridge } from './storage.js';
 import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
+import { svgIcon } from './ui-icons.js';
 import { renderWeChatApp } from './ui-wechat.js';
 import { renderQqApp } from './ui-qq.js';
 import { renderTiebaApp } from './ui-tieba.js';
@@ -19,6 +20,7 @@ import {
     getOpenDesktopWindows,
     getFocusedDesktopAppId,
     openOrFocusDesktopWindow,
+    tileDesktopWindows,
     renderDesktopWindows,
     bindOuterShellDragResize,
 } from './ui-desktop-wm.js';
@@ -174,7 +176,11 @@ export function renderShellContent() {
     const autoBtn = overlayEl.querySelector('#ll-t-auto');
     if (autoBtn) autoBtn.classList.toggle('active', (s.themeMode || 'auto') === 'auto');
     const manBtn = overlayEl.querySelector('#ll-t-man');
-    if (manBtn) manBtn.textContent = effTheme === 'light' ? '☀' : '☾';
+    if (manBtn) manBtn.innerHTML = svgIcon(effTheme === 'light' ? 'sun' : 'moon', 13);
+    const tileBtn = overlayEl.querySelector('#ll-tile-btn');
+    if (tileBtn) tileBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
+    const island = overlayEl.querySelector('#ll-island');
+    if (island) island.style.display = mode === 'phone' ? 'inline-flex' : 'none';
 
     const stage = overlayEl.querySelector('#ll-stage');
     const dock = overlayEl.querySelector('#ll-dock');
@@ -272,14 +278,16 @@ export function openLifeLinkShell(initialApp = '') {
                     <b id="ll-focus-app">主屏幕</b>
                     <span class="ll-clock" id="ll-clock"></span>
                 </div>
+                <span class="ll-island" id="ll-island" style="display:none;"><i></i></span>
                 <div class="ll-mb-right">
                     <div class="ll-mode-switch" id="ll-mode-switch" title="切换形态">
                         <button type="button" data-m="phone">手机</button>
                         <button type="button" data-m="tablet">平板</button>
                         <button type="button" data-m="desktop">电脑</button>
                     </div>
+                    <button type="button" class="ll-tbtn" id="ll-tile-btn" title="平铺所有窗口" style="display:none;align-items:center;gap:3px;">${svgIcon('tile', 13)}</button>
                     <button type="button" class="ll-tbtn" id="ll-t-auto" title="自动日夜">自动</button>
-                    <button type="button" class="ll-tbtn" id="ll-t-man" title="切换浅色/深色">☾</button>
+                    <button type="button" class="ll-tbtn" id="ll-t-man" title="切换浅色/深色"></button>
                     <button type="button" class="ll-close" id="ll-close" aria-label="关闭">×</button>
                 </div>
             </div>
@@ -320,6 +328,11 @@ export function openLifeLinkShell(initialApp = '') {
         const next = getEffectiveThemeMode() === 'dark' ? 'light' : 'dark';
         s.themeMode = next; s.themeManual = next;
         saveSettings(); renderShellContent();
+    };
+    overlayEl.querySelector('#ll-tile-btn').onclick = () => {
+        const stage = overlayEl?.querySelector('#ll-stage');
+        tileDesktopWindows(stage?.getBoundingClientRect());
+        renderShellContent();
     };
 
     // 大屏进入 macOS 电脑态时，若尚无窗口默认打开微信方便直接上手
