@@ -2,7 +2,7 @@
  * ST-LifeLink · 微信 APP v2.1（手机真两级页面 + 平板/电脑双栏 + 朋友圈封面配图 + 内置轻表单）
  */
 
-import { escapeHtml, normalizeName, formatMoney, getSTContext, uid, isMobileViewport } from './utils.js';
+import { escapeHtml, normalizeName, formatMoney, getSTContext, uid, isMobileViewport, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, saveChatState, appendChatMessage, adjustWallet, recordPendingStoryEvent, upsertContact } from './storage.js';
 import { getBridgeCharacterAvatars, speakViaTts, stopTtsPlayback } from './bridge-client.js';
@@ -18,9 +18,13 @@ import { formatFileSize } from './media-attach.js';
 
 let mobileChatOpen = false;
 
-function isPhoneLayout() {
+function isPhoneLayout(root) {
     if (isMobileViewport()) return true;
-    return (getSettings().shellMode || 'auto') === 'phone';
+    const s = getSettings();
+    if (s.lockDeviceMode) return detectRealDeviceType() === 'phone';
+    if ((s.shellMode || 'auto') === 'phone') return true;
+    if (root?.closest?.('.ll-ipad-split')) return true;
+    return false;
 }
 
 export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, setSubView, rerender, notify }) {
@@ -32,7 +36,7 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
     if (selected && selected.norm !== activePeerNorm) setActivePeer(selected.norm);
 
     const view = subView === 'moments' ? 'moments' : 'chats';
-    const phoneMode = isPhoneLayout();
+    const phoneMode = isPhoneLayout(root);
     const showList = !phoneMode || (view === 'chats' && !mobileChatOpen);
     const showMain = !phoneMode || view === 'moments' || (view === 'chats' && mobileChatOpen);
 

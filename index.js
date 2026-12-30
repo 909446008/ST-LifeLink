@@ -11,7 +11,7 @@ import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanne
 import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.1.2';
+const ASSET_VERSION = '2.1.3';
 let initialized = false;
 let lastViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
 let resizeTimer = null;

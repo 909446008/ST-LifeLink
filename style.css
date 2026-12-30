@@ -160,8 +160,17 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-shell.is-positioned { position: fixed !important; margin: 0 !important; }
 
 .ll-mode-phone .ll-shell { width: min(396px, 100%); height: min(790px, 92dvh); border-radius: 34px; }
-.ll-mode-tablet .ll-shell { width: min(920px, 94vw); height: min(670px, 90dvh); border-radius: 26px; }
+.ll-mode-tablet .ll-shell {
+    width: min(940px, 94vw); height: min(680px, 90dvh); border-radius: 28px;
+    box-shadow: 0 0 0 6px rgba(15, 18, 28, 0.85), 0 28px 72px rgba(0, 0, 0, 0.56);
+}
 .ll-mode-desktop .ll-shell { width: min(1180px, 95vw); height: min(760px, 91dvh); border-radius: 16px; }
+
+#ll-overlay.ll-mode-phone .ll-menubar { position: relative; padding: 8px 14px; }
+#ll-overlay.ll-mode-phone .ll-clock { font-size: 13px; font-weight: 700; color: var(--ll-fg); }
+#ll-overlay.ll-mode-phone .ll-island { position: absolute; left: 50%; transform: translateX(-50%); }
+#ll-overlay.ll-mode-tablet .ll-menubar { min-height: 34px; padding: 5px 16px; }
+#ll-overlay.ll-mode-tablet .ll-clock { font-size: 12px; font-weight: 600; color: var(--ll-fg); }
 
 #ll-overlay .ll-menubar {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
@@ -609,3 +618,108 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-cal-cell.is-today { background: var(--ll-acc); color: #fff; font-weight: 700; }
 .ll-cal-cell.is-picked:not(.is-today) { background: var(--ll-acc-soft); color: var(--ll-acc); font-weight: 700; }
 .ll-cal-dot { width: 4px; height: 4px; border-radius: 50%; background: #f59e0b; position: absolute; bottom: 3px; }
+
+/* v2.1.3 iPadOS 专属外壳：双小组件、顶部「⋯」Split View 分屏、底部隐藏式切换抽屉与左栏主从设置 */
+.ll-ipad-wcol { display: flex; flex-direction: column; gap: 14px; }
+.ll-ipad-wlist { display: flex; flex-direction: column; gap: 7px; }
+.ll-wid-item { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ll-fg); }
+.ll-wid-item i { width: 6px; height: 6px; border-radius: 50%; background: var(--ll-acc); flex: 0 0 auto; }
+.ll-wid-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ll-ipad-app { position: relative; }
+.ll-ipad-ctrlbar {
+    position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 14px; background: var(--ll-panel); border-bottom: 1px solid var(--ll-border-soft); flex: 0 0 auto;
+}
+.ll-ipad-cl, .ll-ipad-cr { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ll-ipad-cur { font-size: 12.5px; font-weight: 700; color: var(--ll-fg); white-space: nowrap; }
+#ll-overlay .ll-ipad-dots {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    padding: 5px 12px; border-radius: 999px; border: 1px solid var(--ll-border-soft);
+    background: var(--ll-sub); cursor: pointer;
+}
+#ll-overlay .ll-ipad-dots i { width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--ll-muted); display: block; }
+#ll-overlay .ll-ipad-dots.is-open, #ll-overlay .ll-ipad-dots:hover { background: var(--ll-acc-soft); border-color: var(--ll-acc); }
+#ll-overlay .ll-ipad-dots.is-open i { background: var(--ll-acc); }
+
+.ll-ipad-pop {
+    position: absolute; top: 40px; left: 50%; transform: translateX(-50%); z-index: 30;
+    width: min(360px, calc(100% - 28px)); padding: 12px 14px; border-radius: 16px;
+    background: var(--ll-panel); border: 1px solid var(--ll-border);
+    backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.42); display: flex; flex-direction: column; gap: 10px;
+}
+.ll-ipad-pop-t { font-size: 12px; font-weight: 700; color: var(--ll-muted); text-align: center; }
+.ll-ipad-pop-grid { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.ll-ipad-pop-acts { display: flex; justify-content: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--ll-border-soft); }
+
+.ll-ipad-canvas { flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; }
+.ll-ipad-pane { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ll-ipad-split { padding: 8px; gap: 0; background: rgba(0, 0, 0, 0.16); }
+#ll-overlay.is-light .ll-ipad-split { background: rgba(15, 23, 42, 0.08); }
+.ll-ipad-split .ll-ipad-pane { border-radius: 14px; border: 1px solid var(--ll-border-soft); background: var(--ll-bg); }
+#ll-overlay .ll-ipad-divider {
+    width: 14px; flex: 0 0 14px; border: none; background: transparent; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+}
+#ll-overlay .ll-ipad-divider span { width: 4px; height: 42px; border-radius: 999px; background: var(--ll-muted); opacity: 0.55; }
+#ll-overlay .ll-ipad-divider:hover span { background: var(--ll-acc); opacity: 1; }
+.ll-ipad-subhead {
+    display: flex; align-items: center; justify-content: space-between; padding: 6px 12px;
+    background: var(--ll-panel); border-bottom: 1px solid var(--ll-border-soft); font-size: 12px; flex: 0 0 auto;
+}
+#ll-overlay .ll-ipad-subclose {
+    width: 22px; height: 22px; border-radius: 6px; border: none; background: var(--ll-sub);
+    color: var(--ll-fg); font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+
+.ll-ipad-bar {
+    display: flex; align-items: center; justify-content: space-between; padding: 4px 24px 6px 14px;
+    background: var(--ll-panel); border-top: 1px solid var(--ll-border-soft); flex: 0 0 auto;
+}
+.ll-ipad-bar-sp { width: 64px; }
+#ll-overlay .ll-ipad-homepill {
+    border: none; background: transparent; padding: 4px 18px; cursor: pointer; display: inline-flex; align-items: center;
+}
+.ll-ipad-homepill span { width: 146px; height: 4.5px; border-radius: 999px; background: var(--ll-muted); opacity: 0.58; }
+#ll-overlay .ll-ipad-swbtn {
+    border: 1px solid var(--ll-border-soft); background: var(--ll-sub); color: var(--ll-muted);
+    font-size: 11px; padding: 3px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+}
+#ll-overlay .ll-ipad-swbtn.active { background: var(--ll-acc-soft); color: var(--ll-acc); border-color: var(--ll-acc); font-weight: 600; }
+
+.ll-ipad-swmask {
+    position: absolute; inset: 0 0 31px 0; z-index: 28; background: rgba(6, 8, 15, 0.36);
+    display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+}
+.ll-ipad-switcher {
+    width: min(720px, 100%); padding: 12px 14px; border-radius: 20px;
+    background: var(--ll-panel); border: 1px solid var(--ll-border);
+    backdrop-filter: blur(26px); -webkit-backdrop-filter: blur(26px);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.44); display: flex; flex-direction: column; gap: 10px;
+}
+.ll-ipad-swhead { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; }
+.ll-ipad-swlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px 6px; }
+.ll-ipad-switem { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border-radius: 12px; }
+.ll-ipad-switem.is-cur { background: var(--ll-acc-soft); }
+#ll-overlay .ll-ipad-swsplit {
+    border: 1px solid var(--ll-border-soft); background: var(--ll-sub); color: var(--ll-muted);
+    font-size: 10.5px; padding: 2px 7px; border-radius: 999px; cursor: pointer;
+}
+#ll-overlay .ll-ipad-swsplit:hover { color: var(--ll-acc); border-color: var(--ll-acc); }
+.ll-ipad-swtag { font-size: 10.5px; color: var(--ll-acc); font-weight: 600; }
+
+/* 平板单开专属内容区：iPadOS 左侧毛玻璃主从分栏（设置页）+ 宽裕居中画布 */
+.ll-mode-tablet .ll-ipad-app:not(.is-split) .ll-set-wrap { flex-direction: row; }
+.ll-mode-tablet .ll-ipad-app:not(.is-split) .ll-set-nav {
+    width: 186px; flex: 0 0 186px; flex-direction: column; padding: 14px 10px; gap: 6px;
+    border-bottom: none; border-right: 1px solid var(--ll-border-soft); overflow-y: auto;
+}
+#ll-overlay.ll-mode-tablet .ll-ipad-app:not(.is-split) .ll-set-nav button {
+    text-align: left; padding: 9px 12px; border-radius: 10px; font-size: 13px;
+}
+.ll-mode-tablet .ll-ipad-app:not(.is-split) .ll-pane { padding: 18px 24px; gap: 12px; }
+.ll-mode-tablet .ll-ipad-app:not(.is-split) .ll-wc-side { width: 256px; }
+.ll-mode-tablet .ll-ipad-app:not(.is-split) .ll-cal-box { max-width: 560px; width: 100%; margin: 0 auto; }
+.ll-mode-tablet .ll-ipad-app:not(.is-split) .ll-cal-cell { height: 38px; font-size: 13px; }

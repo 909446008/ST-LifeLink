@@ -2,7 +2,7 @@
  * ST-LifeLink · 设置页（5 段清爽子页签：通用 / 模型 / 生图 / 提示词 / 语音与同步，零 window.prompt）
  */
 
-import { escapeHtml, bindSoftConfirm } from './utils.js';
+import { escapeHtml, bindSoftConfirm, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings, LIFELINK_TASKS, addLocalAiProfile, deleteLocalAiProfile, exportLifeLinkSettings } from './settings.js';
 import { getChatState, createEmptyChatState } from './storage.js';
 import { listAvailableModelChoices, fetchModelsForLocalProfile, testLocalAiProfile } from './ai-router.js';
@@ -59,11 +59,13 @@ export function renderSettingsApp(root, { rerender, notify }) {
     if (prevBodyScroll > 0) requestAnimationFrame(() => { body.scrollTop = prevBodyScroll; });
 
     if (activeSettingsTab === 'general') {
+        const devLabel = { phone: '手机', tablet: '平板', desktop: '电脑' }[detectRealDeviceType()] || '电脑';
         body.innerHTML = `
             <div class="ll-card-col ll-form-grid">
-                <div class="ll-pane-head"><b>界面外观</b><span class="ll-chip">${hasBubbleBridge() ? '已双向联动 BubbleSkin' : '独立运行'}</span></div>
+                <div class="ll-pane-head"><b>界面外观</b><span class="ll-chip">${hasBubbleBridge() ? '已联动 BubbleSkin' : '独立运行'} · ${devLabel}</span></div>
                 <div class="ll-field"><span>皮肤主题</span><div class="ll-seg" id="ll-g-skin" style="grid-template-columns:1fr 1fr;"><button type="button" class="${(s.panelSkinMode || 'host') !== 'builtin' ? 'active' : ''}" data-sk="host">跟随酒馆</button><button type="button" class="${s.panelSkinMode === 'builtin' ? 'active' : ''}" data-sk="builtin">内置苹果风</button></div></div>
                 <div class="ll-field"><span>聊天气泡</span><div class="ll-seg" id="ll-g-bbl" style="grid-template-columns:1fr 1fr;"><button type="button" class="${s.chatBubbleTheme === 'bubbleskin' ? 'active' : ''}" data-bb="bubbleskin">联动气泡皮肤</button><button type="button" class="${s.chatBubbleTheme === 'native' ? 'active' : ''}" data-bb="native">原生简洁</button></div></div>
+                <label class="ll-chk"><input type="checkbox" id="ll-g-lockdev" ${s.lockDeviceMode ? 'checked' : ''}/> 锁定当前设备形态</label>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-fab" ${s.fabVisible !== false ? 'checked' : ''}/> 显示悬浮球入口</label>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-notif" ${s.enableNotifications ? 'checked' : ''}/> 顶部轻通知横幅</label>
             </div>
@@ -78,6 +80,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
         `;
         body.querySelectorAll('#ll-g-skin button').forEach((b) => { b.onclick = () => { s.panelSkinMode = b.dataset.sk; saveSettings(); rerender(); }; });
         body.querySelectorAll('#ll-g-bbl button').forEach((b) => { b.onclick = () => { s.chatBubbleTheme = b.dataset.bb; saveSettings(); localRerender(); }; });
+        body.querySelector('#ll-g-lockdev').onchange = (e) => { s.lockDeviceMode = e.target.checked; if (s.lockDeviceMode) s.shellMode = 'auto'; saveSettings(); rerender(); };
         body.querySelector('#ll-g-fab').onchange = (e) => { s.fabVisible = e.target.checked; saveSettings(); rerender(); };
         body.querySelector('#ll-g-notif').onchange = (e) => { s.enableNotifications = e.target.checked; saveSettings(); };
         body.querySelector('#ll-s-resetpos').onclick = () => { s.shellBounds = null; saveSettings(); rerender(); notify('已恢复默认窗口尺寸'); };

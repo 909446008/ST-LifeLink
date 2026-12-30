@@ -2,7 +2,7 @@
  * ST-LifeLink · 三端苹果风操作系统外壳（iOS 主屏 / iPadOS 横屏桌面 / macOS 多窗口）+ 极简 L 悬浮球
  */
 
-import { escapeHtml, formatWorldClock, formatMoney, isMobileViewport } from './utils.js';
+import { escapeHtml, formatWorldClock, formatMoney, isMobileViewport, detectRealDeviceType } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, syncContactsFromBubbleBridge } from './storage.js';
 import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
@@ -24,6 +24,11 @@ import {
     renderDesktopWindows,
     bindOuterShellDragResize,
 } from './ui-desktop-wm.js';
+import {
+    resetTabletMultitask,
+    renderTabletHome,
+    renderTabletAppStage,
+} from './ui-tablet-stage.js';
 
 const APPS = [
     { id: 'wechat', label: '微信', bg: 'linear-gradient(145deg,#22c55e,#16a34a)', svg: '<path d="M9 11a5.5 4.6 0 1 1 2.2 3.7L8.5 16l.5-2.1A4.4 4.4 0 0 1 9 11Z"/><path d="M15.5 13a4.2 3.6 0 1 1 1.7 2.9l1.3.9-.3-1.5A3.5 3.5 0 0 0 15.5 13Z"/>', dock: true },
@@ -47,8 +52,12 @@ let bannerTimer = null;
 
 function getEffectiveShellMode() {
     if (isMobileViewport()) return 'phone';
-    const pref = getSettings().shellMode || 'auto';
+    const s = getSettings();
+    const detected = detectRealDeviceType();
+    if (s.lockDeviceMode) return detected;
+    const pref = s.shellMode || 'auto';
     if (pref === 'phone' || pref === 'tablet' || pref === 'desktop') return pref;
+    if (detected !== 'desktop') return detected;
     return window.innerWidth >= 1080 ? 'desktop' : 'tablet';
 }
 
@@ -160,17 +169,24 @@ export function renderShellContent() {
     applyLifeLinkTheme(overlayEl, fabEl);
 
     const clockEl = overlayEl.querySelector('#ll-clock');
-    if (clockEl) clockEl.textContent = formatWorldClock(st.worldTime);
+    if (clockEl) {
+        clockEl.textContent = mode === 'phone'
+            ? (st.worldTime.time || '09:30')
+            : formatWorldClock(st.worldTime);
+    }
+    const brandEl = overlayEl.querySelector('.ll-apple-mark');
+    if (brandEl) brandEl.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
     const focusEl = overlayEl.querySelector('#ll-focus-app');
     if (focusEl) {
         const curId = mode === 'desktop' ? getFocusedDesktopAppId() : activeApp;
         const meta = APPS.find((a) => a.id === curId);
         focusEl.textContent = meta ? meta.label : (mode === 'desktop' ? '桌面' : '主屏幕');
+        focusEl.style.display = mode === 'desktop' ? 'inline' : 'none';
     }
 
     const modeBar = overlayEl.querySelector('#ll-mode-switch');
     if (modeBar) {
-        modeBar.style.display = mobile ? 'none' : 'inline-flex';
+        modeBar.style.display = (mobile || s.lockDeviceMode) ? 'none' : 'inline-flex';
         modeBar.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.m === mode));
     }
     const autoBtn = overlayEl.querySelector('#ll-t-auto');
@@ -211,34 +227,45 @@ export function renderShellContent() {
             `;
         }
     } else if (!activeApp) {
-        // iOS 手机主屏 / iPadOS 平板横屏主屏
         homeBar.style.display = 'none';
-        dock.style.display = 'flex';
-        const dockApps = APPS.filter((a) => a.dock);
-        const gridApps = APPS.filter((a) => !a.dock || mode === 'tablet');
-        dock.innerHTML = dockApps.map((a) => appIconHtml(a, unread, false)).join('');
-        stage.innerHTML = `
-            <div class="ll-homescreen ll-hs-${mode}">
-                <div class="ll-hs-widgets">
-                    <div class="ll-widget-card">
-                        <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
-                        <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
-                        <div class="ll-wid-row"><span>零钱 ${escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency))}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
-                    </div>
-                </div>
-                <div class="ll-hs-grid">${gridApps.map((a) => appIconHtml(a, unread, false)).join('')}</div>
-            </div>
-        `;
-    } else {
-        // iOS / iPadOS 运行单个应用
-        const meta = APPS.find((a) => a.id === activeApp);
-        homeBar.style.display = mode === 'phone' ? 'flex' : 'none';
-        dock.style.display = mode === 'tablet' ? 'flex' : 'none';
         if (mode === 'tablet') {
-            dock.innerHTML = `<button type="button" class="ll-app-tile" id="ll-ipad-home" title="回到桌面"><span class="ll-app-ico" style="background:linear-gradient(145deg,#334155,#1e293b);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg></span><span class="ll-app-lb">桌面</span></button>${APPS.map((a) => appIconHtml(a, unread, a.id === activeApp)).join('')}`;
-            const homeBtn = dock.querySelector('#ll-ipad-home');
-            if (homeBtn) homeBtn.onclick = () => { activeApp = ''; renderShellContent(); };
+            renderTabletHome(stage, dock, { st, apps: APPS, unread, appIconHtml, openApp });
+        } else {
+            dock.style.display = 'flex';
+            const dockApps = APPS.filter((a) => a.dock);
+            const gridApps = APPS.filter((a) => !a.dock);
+            dock.innerHTML = dockApps.map((a) => appIconHtml(a, unread, false)).join('');
+            stage.innerHTML = `
+                <div class="ll-homescreen ll-hs-phone">
+                    <div class="ll-hs-widgets">
+                        <div class="ll-widget-card">
+                            <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
+                            <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
+                            <div class="ll-wid-row"><span>零钱 ${escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency))}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
+                        </div>
+                    </div>
+                    <div class="ll-hs-grid">${gridApps.map((a) => appIconHtml(a, unread, false)).join('')}</div>
+                </div>
+            `;
         }
+    } else if (mode === 'tablet') {
+        homeBar.style.display = 'none';
+        dock.style.display = 'none';
+        renderTabletAppStage(stage, {
+            activeApp,
+            apps: APPS,
+            unread,
+            appIconHtml,
+            renderAppInto,
+            onSelectMain: (id) => { activeApp = id; renderShellContent(); },
+            onGoHome: () => { activeApp = ''; renderShellContent(); },
+            onRerender: () => renderShellContent(),
+        });
+        restoreScrollPositions(stage, scrollSnap);
+    } else {
+        const meta = APPS.find((a) => a.id === activeApp);
+        homeBar.style.display = 'flex';
+        dock.style.display = 'none';
         stage.innerHTML = `
             <div class="ll-single-app">
                 <div class="ll-app-topbar">
@@ -254,7 +281,7 @@ export function renderShellContent() {
         restoreScrollPositions(stage, scrollSnap);
     }
 
-    overlayEl.querySelectorAll('[data-open-app]').forEach((btn) => {
+    overlayEl.querySelectorAll('#ll-dock [data-open-app], .ll-homescreen [data-open-app]').forEach((btn) => {
         btn.onclick = () => openApp(btn.dataset.openApp);
     });
     updateFabBadge();
@@ -313,6 +340,7 @@ export function openLifeLinkShell(initialApp = '') {
             const s = getSettings();
             s.shellMode = b.dataset.m;
             s.shellBounds = null;
+            if (b.dataset.m !== 'tablet') resetTabletMultitask();
             saveSettings();
             shellDragApi?.applySaved();
             if (b.dataset.m === 'desktop' && getOpenDesktopWindows().length === 0) {
