@@ -35,9 +35,8 @@ export function resolveEffectiveAppPolicy(appKey) {
     if (!p?.enabled) return { mode: 'off', intervalMin: 5 };
     const baseMode = p.driveMode || 'story';
     const baseMin = Math.max(1, Number(p.globalIntervalMin) || 5);
+    // 全局统一模式下严格遵循全局驱动与周期，不受隐藏的分项旧 off 残留静默屏蔽
     if (p.scheduleMode !== 'per_app') {
-        const cfg = p.apps?.[appKey];
-        if (cfg?.mode === 'off') return { mode: 'off', intervalMin: baseMin };
         return { mode: baseMode, intervalMin: baseMin };
     }
     const cfg = p.apps?.[appKey] || { mode: 'follow', intervalMin: baseMin };

@@ -17,7 +17,15 @@ export function detectHostDarkLight() {
 }
 
 export function getEffectiveThemeMode() {
-    const m = getSettings().themeMode || 'auto';
+    const s = getSettings();
+    const b = getBubbleBridge();
+    if (b && typeof b.getThemeState === 'function' && s.followBubbleTheme !== false) {
+        try {
+            const st = b.getThemeState();
+            if (st?.effMode === 'light' || st?.effMode === 'dark') return st.effMode;
+        } catch { /* ignore */ }
+    }
+    const m = s.themeMode || 'auto';
     if (m === 'light' || m === 'dark') return m;
     return detectHostDarkLight();
 }
@@ -25,11 +33,15 @@ export function getEffectiveThemeMode() {
 export function applyLifeLinkTheme(overlayEl, fabEl) {
     if (typeof document === 'undefined') return;
     const s = getSettings();
+    const b = getBubbleBridge();
+    const followBs = Boolean(b && typeof b.getThemeState === 'function' && s.followBubbleTheme !== false);
+    const bsState = followBs ? (() => { try { return b.getThemeState(); } catch { return null; } })() : null;
     const hostMode = detectHostDarkLight();
     const effMode = getEffectiveThemeMode();
     const isLight = effMode === 'light';
+    const skinPref = bsState?.panelSkinMode || s.panelSkinMode || 'host';
     // 仅当选择「跟随酒馆」且当前明暗极性与宿主一致时继承宿主面板变量；手动切换反极性时切至清晰明/暗皮肤确保立竿见影
-    const useHost = (s.panelSkinMode || 'host') !== 'builtin' && effMode === hostMode;
+    const useHost = skinPref !== 'builtin' && effMode === hostMode;
 
     const targets = [overlayEl, fabEl, document.getElementById('ll-banner')].filter(Boolean);
     targets.forEach((el) => {
@@ -44,7 +56,6 @@ export function applyLifeLinkTheme(overlayEl, fabEl) {
     shell.style.removeProperty('--ll-wall-img');
     if (!useHost) return;
 
-    const b = getBubbleBridge();
     const surf = b?.getThemeState?.()?.hostSurface || null;
     if (surf?.wallImage) {
         shell.style.setProperty('--ll-wall-img', surf.wallImage);

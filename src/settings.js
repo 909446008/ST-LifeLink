@@ -31,6 +31,7 @@ export function createDefaultSettings() {
         shellBounds: null, // 桌面端记住用户拖拽后的位置与尺寸 { left, top, width, height }
         desktopWidgets: null, // 电脑端常驻桌面组件位置与尺寸
         panelSkinMode: 'host', // host（跟随酒馆）| builtin（内置皮肤）
+        followBubbleTheme: true, // 双装时默认跟随 BubbleSkin 外观与明暗主题
         themeMode: 'auto', // auto | dark | light
         themeManual: 'dark',
         chatBubbleTheme: 'bubbleskin', // native | bubbleskin
@@ -192,5 +193,52 @@ export function exportLifeLinkSettings({ includeSecrets = false } = {}) {
         copy.ttsApiKey = '';
         copy.sttApiKey = '';
     }
-    return { schema: 'ST-LifeLink', version: '1.0.0', exportedAt: Date.now(), settings: copy };
+    return { schema: 'ST-LifeLink', version: '2.6.0', exportedAt: Date.now(), settings: copy };
+}
+
+/**
+ * 导入 LifeLink 脱敏配置（带结构校验、导入前自动备份与本机已有 API Key 保护）
+ */
+export function importLifeLinkSettings(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('JSON 格式无效');
+    }
+    if (raw.schema && raw.schema !== 'ST-LifeLink') {
+        throw new Error(`不是有效的 LifeLink 配置文件（检测到 ${raw.schema}）`);
+    }
+    const incoming = raw.schema === 'ST-LifeLink' && raw.settings ? raw.settings : raw;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+        throw new Error('配置主体缺失或损坏');
+    }
+    const knownKeys = ['shellMode', 'themeMode', 'modelRoutingMode', 'localAiProfiles', 'proactive', 'danmaku', 'ttsMode', 'panelSkinMode'];
+    if (!knownKeys.some((k) => Object.prototype.hasOwnProperty.call(incoming, k))) {
+        throw new Error('未识别到有效的 LifeLink 配置字段');
+    }
+    const cur = getSettings();
+    if (typeof window !== 'undefined') {
+        try { window.__llLastBackup = exportLifeLinkSettings({ includeSecrets: false }); } catch { /* ignore */ }
+    }
+    const prevAiKeys = new Map((cur.localAiProfiles || []).filter((p) => p?.id && p.apiKey).map((p) => [p.id, p.apiKey]));
+    const prevImgKey = cur.independentImage?.apiKey || '';
+    const prevTtsKey = cur.ttsApiKey || '';
+    const prevSttKey = cur.sttApiKey || '';
+    const prevChats = cur.chatsByKey;
+
+    const defs = createDefaultSettings();
+    const next = deepClone(defs);
+    for (const [k, v] of Object.entries(incoming)) {
+        if (k === 'chatsByKey') continue; // 导入配置默认不覆盖已有会话剧情存档
+        if (Object.prototype.hasOwnProperty.call(defs, k)) next[k] = deepClone(v);
+    }
+    if (Array.isArray(next.localAiProfiles)) {
+        next.localAiProfiles.forEach((p) => { if (p && !p.apiKey && prevAiKeys.has(p.id)) p.apiKey = prevAiKeys.get(p.id); });
+    }
+    if (next.independentImage && !next.independentImage.apiKey && prevImgKey) next.independentImage.apiKey = prevImgKey;
+    if (!next.ttsApiKey && prevTtsKey) next.ttsApiKey = prevTtsKey;
+    if (!next.sttApiKey && prevSttKey) next.sttApiKey = prevSttKey;
+    next.chatsByKey = prevChats || {};
+
+    Object.assign(cur, next);
+    saveSettings();
+    return cur;
 }

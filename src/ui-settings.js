@@ -4,7 +4,7 @@
 
 import { escapeHtml, bindSoftConfirm, detectRealDeviceType } from './utils.js';
 import { applyLifeLinkTheme } from './theme.js';
-import { getSettings, saveSettings, LIFELINK_TASKS, addLocalAiProfile, deleteLocalAiProfile, exportLifeLinkSettings } from './settings.js';
+import { getSettings, saveSettings, LIFELINK_TASKS, addLocalAiProfile, deleteLocalAiProfile, exportLifeLinkSettings, importLifeLinkSettings } from './settings.js';
 import { getChatState, createEmptyChatState, triggerSessionResetHooks } from './storage.js';
 import { listAvailableModelChoices, fetchModelsForLocalProfile, testLocalAiProfile } from './ai-router.js';
 import { getEffectiveMvuPaths, syncFromMvuToLifeLink } from './mvu-sync.js';
@@ -64,24 +64,53 @@ export function renderSettingsApp(root, { rerender, notify }) {
 
     if (activeSettingsTab === 'general') {
         const devLabel = { phone: '手机', tablet: '平板', desktop: '电脑' }[detectRealDeviceType()] || '电脑';
+        const bridged = hasBubbleBridge();
+        const b = bridged ? getBubbleBridge() : null;
+        const charCount = bridged ? (b?.listCharacters?.()?.length || 0) : 0;
+        const followBs = bridged && s.followBubbleTheme !== false;
+        const linkTags = [];
+        if (charCount > 0) linkTags.push(`${charCount} 角色`);
+        if (followBs) linkTags.push('主题');
+        if ((s.ttsMode || 'bridge') === 'bridge' && b?.tts?.isReady?.()) linkTags.push('语音');
+        const linkBarHtml = bridged
+            ? `<div class="ll-link-bar is-on"><span class="ll-link-main"><i class="ll-link-dot"></i>BubbleSkin</span><span class="ll-link-tags">${linkTags.map((t) => `<span class="ll-link-tag">${escapeHtml(t)}</span>`).join('') || '<span class="ll-link-tag">已连接</span>'}</span></div>`
+            : `<div class="ll-link-bar"><span class="ll-link-main"><i class="ll-link-dot"></i>独立模式</span><span class="ll-link-tags"><span class="ll-link-tag">${devLabel}</span></span></div>`;
+
         body.innerHTML = `
+            ${linkBarHtml}
             <div class="ll-card-col ll-form-grid">
-                <div class="ll-pane-head"><b>界面外观</b><span class="ll-chip">${hasBubbleBridge() ? '已联动 BubbleSkin' : '独立运行'} · ${devLabel}</span></div>
-                <div class="ll-field"><span>皮肤主题</span><div class="ll-seg" id="ll-g-skin" style="grid-template-columns:1fr 1fr;"><button type="button" class="${(s.panelSkinMode || 'host') !== 'builtin' ? 'active' : ''}" data-sk="host">跟随酒馆</button><button type="button" class="${s.panelSkinMode === 'builtin' ? 'active' : ''}" data-sk="builtin">内置主题</button></div></div>
-                <div class="ll-field"><span>聊天气泡</span><div class="ll-seg" id="ll-g-bbl" style="grid-template-columns:1fr 1fr;"><button type="button" class="${s.chatBubbleTheme === 'bubbleskin' ? 'active' : ''}" data-bb="bubbleskin">联动气泡皮肤</button><button type="button" class="${s.chatBubbleTheme === 'native' ? 'active' : ''}" data-bb="native">原生简洁</button></div></div>
+                <div class="ll-pane-head"><b>界面外观</b><span class="ll-chip">${devLabel}</span></div>
+                ${bridged ? `
+                    <div class="ll-field"><span>外观同步</span><div class="ll-seg" id="ll-g-fbt" style="grid-template-columns:1fr 1fr;"><button type="button" class="${followBs ? 'active' : ''}" data-fb="1">跟随 BubbleSkin</button><button type="button" class="${!followBs ? 'active' : ''}" data-fb="0">独立设置</button></div></div>
+                ` : ''}
+                ${!followBs ? `
+                    <div class="ll-field"><span>皮肤主题</span><div class="ll-seg" id="ll-g-skin" style="grid-template-columns:1fr 1fr;"><button type="button" class="${(s.panelSkinMode || 'host') !== 'builtin' ? 'active' : ''}" data-sk="host">跟随酒馆</button><button type="button" class="${s.panelSkinMode === 'builtin' ? 'active' : ''}" data-sk="builtin">内置主题</button></div></div>
+                ` : ''}
+                ${bridged ? `
+                    <div class="ll-field"><span>聊天气泡</span><div class="ll-seg" id="ll-g-bbl" style="grid-template-columns:1fr 1fr;"><button type="button" class="${s.chatBubbleTheme === 'bubbleskin' ? 'active' : ''}" data-bb="bubbleskin">气泡皮肤</button><button type="button" class="${s.chatBubbleTheme === 'native' ? 'active' : ''}" data-bb="native">原生简洁</button></div></div>
+                ` : ''}
                 <label class="ll-chk"><input type="checkbox" id="ll-g-lockdev" ${s.lockDeviceMode ? 'checked' : ''}/> 锁定当前设备形态</label>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-fab" ${s.fabVisible !== false ? 'checked' : ''}/> 显示悬浮球入口</label>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-notif" ${s.enableNotifications ? 'checked' : ''}/> 顶部轻通知横幅</label>
             </div>
             <div class="ll-card-col">
-                <b>会话数据</b>
+                <b>配置与数据</b>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="ll-btn-xs" id="ll-s-exp">导出脱敏配置</button>
+                    <button type="button" class="ll-btn-xs" id="ll-s-imp">导入配置</button>
+                    <button type="button" class="ll-btn-xs" id="ll-s-exp">导出配置</button>
                     <button type="button" class="ll-btn-xs" id="ll-s-resetpos">重置窗口尺寸</button>
                     <button type="button" class="ll-btn-xs ll-btn-danger" id="ll-s-reset">重置当前会话</button>
                 </div>
             </div>
         `;
+        body.querySelectorAll('#ll-g-fbt button').forEach((b) => {
+            b.onclick = () => {
+                s.followBubbleTheme = b.dataset.fb === '1';
+                saveSettings();
+                applyLifeLinkTheme(document.getElementById('ll-overlay'), document.getElementById('ll-fab'));
+                localRerender();
+            };
+        });
         body.querySelectorAll('#ll-g-skin button').forEach((b) => {
             b.onclick = () => {
                 s.panelSkinMode = b.dataset.sk;
@@ -106,6 +135,24 @@ export function renderSettingsApp(root, { rerender, notify }) {
             setTimeout(() => URL.revokeObjectURL(a.href), 1500);
             notify('已导出脱敏配置');
         };
+        bindSoftConfirm(body.querySelector('#ll-s-imp'), () => {
+            const inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = '.json,application/json';
+            inp.onchange = async () => {
+                const f = inp.files?.[0];
+                if (!f) return;
+                try {
+                    importLifeLinkSettings(JSON.parse(await f.text()));
+                    applyLifeLinkTheme(document.getElementById('ll-overlay'), document.getElementById('ll-fab'));
+                    rerender();
+                    notify('配置已导入（原配置已自动备份）');
+                } catch (err) {
+                    notify(`导入失败：${err.message}`, 'error');
+                }
+            };
+            inp.click();
+        }, { confirmText: '覆盖导入？' });
         bindSoftConfirm(body.querySelector('#ll-s-reset'), () => {
             Object.assign(getChatState(), createEmptyChatState());
             triggerSessionResetHooks();

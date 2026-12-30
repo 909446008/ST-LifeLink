@@ -11,7 +11,59 @@ import { getBubbleBridge } from './bridge-client.js';
 
 const DB_NAME = 'ST_LifeLink_Media_v1';
 const STORE_NAME = 'images';
+const MAX_MEDIA_ITEMS = 300;
 const urlCache = new Map();
+
+function collectReferencedMediaIds() {
+    const used = new Set();
+    const take = (ref) => { if (typeof ref === 'string' && ref.startsWith('llimg://')) used.add(ref.slice(8)); };
+    try {
+        const chatsByKey = getSettings().chatsByKey || {};
+        for (const st of Object.values(chatsByKey)) {
+            if (!st || typeof st !== 'object') continue;
+            for (const list of Object.values(st.chats || {})) {
+                for (const m of (list || [])) { take(m?.imageRef); take(m?.sticker?.ref); }
+            }
+            for (const g of (st.qqGroups || [])) {
+                for (const m of (g?.messages || [])) take(m?.imageRef);
+            }
+            for (const mom of (st.moments || [])) take(mom?.imageRef);
+            for (const p of (st.tieba || [])) take(p?.imageRef);
+            for (const v of (st.douyin || [])) { take(v?.coverRef); take(v?.imageRef); }
+            for (const it of (st.shop?.tbFeed || [])) take(it?.imageRef);
+            for (const it of (st.shop?.xyFeed || [])) take(it?.imageRef);
+            for (const it of (st.shop?.xyListings || [])) take(it?.imageRef);
+        }
+    } catch { /* ignore */ }
+    return used;
+}
+
+async function pruneOldMediaIfNeeded(db) {
+    try {
+        const keys = await new Promise((resolve) => {
+            const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAllKeys();
+            req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+            req.onerror = () => resolve([]);
+        });
+        if (keys.length <= MAX_MEDIA_ITEMS) return;
+        const used = collectReferencedMediaIds();
+        // 仅清理未被任何聊天/社区/商品引用的孤儿图片，绝不误删历史配图
+        const orphans = keys.filter((k) => !used.has(k)).sort();
+        const drop = orphans.slice(0, keys.length - MAX_MEDIA_ITEMS);
+        if (drop.length === 0) return;
+        await new Promise((resolve) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            const st = tx.objectStore(STORE_NAME);
+            drop.forEach((k) => {
+                st.delete(k);
+                const u = urlCache.get(k);
+                if (u) { try { URL.revokeObjectURL(u); } catch {} urlCache.delete(k); }
+            });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch { /* ignore */ }
+}
 const queue = [];
 let running = false;
 
@@ -65,6 +117,7 @@ export async function saveMediaBlob(blob) {
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
         });
+        pruneOldMediaIfNeeded(db);
         if (typeof URL !== 'undefined' && URL.createObjectURL) {
             urlCache.set(id, URL.createObjectURL(finalBlob));
         }

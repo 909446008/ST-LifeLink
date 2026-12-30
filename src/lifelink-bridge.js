@@ -10,10 +10,14 @@ import { runLifeLinkAi } from './ai-router.js';
 import { generateSceneImage } from './media-store.js';
 import { isIndependentTtsConfigured, speakViaIndependentTts, stopLocalTtsOnly } from './bridge-client.js';
 
+const BRIDGE_VERSION = '2.6.0';
+const BRIDGE_CAPABILITIES = Object.freeze(['ai', 'image', 'tts', 'worldTime', 'wallet']);
+
 export function installLifeLinkBridge() {
     if (typeof window === 'undefined') return null;
     const bridge = Object.freeze({
-        version: '2.1.0',
+        version: BRIDGE_VERSION,
+        capabilities: BRIDGE_CAPABILITIES,
         ready: true,
         listLocalAiProfiles: () => (getSettings().localAiProfiles || []).map((p) => ({
             id: p.id, name: p.name, apiUrl: p.apiUrl || '', model: p.model || '',
@@ -40,6 +44,6 @@ export function installLifeLinkBridge() {
         },
     });
     window.STLifeLinkBridge = bridge;
-    try { window.dispatchEvent(new CustomEvent('stll:bridge-ready', { detail: { version: '2.1.0' } })); } catch { /* ignore */ }
+    try { window.dispatchEvent(new CustomEvent('stll:bridge-ready', { detail: { version: BRIDGE_VERSION } })); } catch { /* ignore */ }
     return bridge;
 }

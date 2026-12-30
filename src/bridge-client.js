@@ -110,11 +110,22 @@ export async function fetchIndependentVoiceBlob(text, { gender = 'unknown' } = {
     const voice = gender === 'male' ? (s.ttsMaleVoice || 'zh-CN-YunxiNeural') : (s.ttsFemaleVoice || 'zh-CN-XiaoxiaoNeural');
     const headers = { 'Content-Type': 'application/json' };
     if ((s.ttsApiKey || '').trim()) headers.Authorization = `Bearer ${s.ttsApiKey.trim()}`;
-    const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
-    });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 25000);
+    let res;
+    try {
+        res = await fetch(apiUrl, {
+            method: 'POST',
+            headers,
+            signal: ctl.signal,
+            body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
+        });
+    } catch (err) {
+        if (err?.name === 'AbortError') throw new Error('语音合成超时（超过 25 秒）');
+        throw err;
+    } finally {
+        clearTimeout(timer);
+    }
     if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
     const blob = await res.blob();
     if (!blob || blob.size < 200) throw new Error('TTS 返回音频为空');
@@ -151,7 +162,7 @@ export function getEffectiveLifeLinkTtsLabel() {
 /**
  * 纯走 LifeLink 独立 TTS 接口（不递归回弹 BubbleSkin，供本插件及 STLifeLinkBridge 复用）
  */
-export function speakViaIndependentTts({ gender = 'unknown', text = '', audioId = '', onStart = null, onEnd = null, onError = null } = {}) {
+export function speakViaIndependentTts({ gender = 'unknown', text = '', audioId = '', skipStartHook = false, onStart = null, onEnd = null, onError = null } = {}) {
     const clean = String(text || '').trim();
     const s = getSettings();
     const apiUrl = String(s.ttsApiUrl || '').trim();
@@ -159,14 +170,17 @@ export function speakViaIndependentTts({ gender = 'unknown', text = '', audioId 
     if (!apiUrl) { onError?.(new Error('未填写 TTS 接口地址')); return false; }
     stopLocalTtsOnly();
     try { getBubbleBridge()?.tts?.stopLocalOnly?.(); } catch { /* ignore */ }
-    onStart?.();
+    if (!skipStartHook) onStart?.();
     const voice = gender === 'male' ? (s.ttsMaleVoice || 'zh-CN-YunxiNeural') : (s.ttsFemaleVoice || 'zh-CN-XiaoxiaoNeural');
     const headers = { 'Content-Type': 'application/json' };
     if ((s.ttsApiKey || '').trim()) headers.Authorization = `Bearer ${s.ttsApiKey.trim()}`;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 25000);
     fetch(apiUrl, {
-        method: 'POST', headers,
+        method: 'POST', headers, signal: ctl.signal,
         body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
     }).then(async (r) => {
+        clearTimeout(timer);
         if (!r.ok) {
             const detail = r.status === 403 ? '鉴权失败，跨站或移动端需填写 API Key' : (r.status === 404 ? '接口地址不存在' : `HTTP ${r.status}`);
             throw new Error(detail);
@@ -174,6 +188,10 @@ export function speakViaIndependentTts({ gender = 'unknown', text = '', audioId 
         const blob = await r.blob();
         if (!blob || blob.size < 200) throw new Error('返回音频为空');
         return blob;
+    }).catch((err) => {
+        clearTimeout(timer);
+        if (err?.name === 'AbortError') throw new Error('语音请求超时（超过 25 秒）');
+        throw err;
     }).then(async (blob) => {
         const isTemp = !audioId;
         const cachedUrl = audioId ? await saveVoiceBlob(audioId, blob) : URL.createObjectURL(blob);

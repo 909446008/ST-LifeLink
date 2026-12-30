@@ -3,9 +3,57 @@
  * 同时缓存用户自己录制的原声与角色 TTS 语音条，支持查看占用体积与一键清空。
  */
 
+import { getSettings } from './settings.js';
+
 const DB_NAME = 'ST_LifeLink_Audio_v1';
 const STORE_NAME = 'voices';
+const MAX_VOICE_ITEMS = 300;
 const urlCache = new Map();
+
+function collectReferencedAudioIds() {
+    const used = new Set();
+    try {
+        const chatsByKey = getSettings().chatsByKey || {};
+        for (const st of Object.values(chatsByKey)) {
+            if (!st || typeof st !== 'object') continue;
+            for (const list of Object.values(st.chats || {})) {
+                for (const m of (list || [])) { if (m?.audioId) used.add(m.audioId); }
+            }
+            for (const g of (st.qqGroups || [])) {
+                for (const m of (g?.messages || [])) { if (m?.audioId) used.add(m.audioId); }
+            }
+        }
+    } catch { /* ignore */ }
+    return used;
+}
+
+async function pruneOldVoicesIfNeeded(db) {
+    try {
+        const keys = await new Promise((resolve) => {
+            const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAllKeys();
+            req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+            req.onerror = () => resolve([]);
+        });
+        if (keys.length <= MAX_VOICE_ITEMS) return;
+        const used = collectReferencedAudioIds();
+        // 仅清理未被任何聊天记录引用的孤儿缓存，绝不误删老消息语音条
+        const orphans = keys.filter((k) => !used.has(k)).sort();
+        const over = keys.length - MAX_VOICE_ITEMS;
+        const drop = orphans.slice(0, over);
+        if (drop.length === 0) return;
+        await new Promise((resolve) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            const st = tx.objectStore(STORE_NAME);
+            drop.forEach((k) => {
+                st.delete(k);
+                const u = urlCache.get(k);
+                if (u) { try { URL.revokeObjectURL(u); } catch {} urlCache.delete(k); }
+            });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch { /* ignore */ }
+}
 
 function openDb() {
     return new Promise((resolve, reject) => {
@@ -30,6 +78,7 @@ export async function saveVoiceBlob(id, blob) {
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
         });
+        pruneOldVoicesIfNeeded(db);
         if (typeof URL !== 'undefined' && URL.createObjectURL) {
             const u = URL.createObjectURL(blob);
             urlCache.set(id, u);

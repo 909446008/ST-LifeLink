@@ -7,14 +7,18 @@ import { getSettings } from './src/settings.js';
 import { syncContactsFromBubbleBridge, triggerSessionResetHooks } from './src/storage.js';
 import { syncFromMvuToLifeLink } from './src/mvu-sync.js';
 import { syncPromptInjectionToST, markPendingEventsSynced, scanStoryFloorAndSync } from './src/story-sync.js';
-import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanner, updateFabBadge } from './src/ui-shell.js';
+import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanner, updateFabBadge, syncLifeLinkThemeNow } from './src/ui-shell.js';
 import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 import { startProactiveScheduler, triggerStoryDrivenProactive, resetSchedulerSessionTimers } from './src/proactive-scheduler.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.5.3';
+const ASSET_VERSION = '2.6.0';
 let initialized = false;
 let bridgeUnsub = null;
+let hostThemeObs = null;
+let hostThemeMq = null;
+let hostThemeMqHandler = null;
+let bridgeReadyHandler = null;
 let lastViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
 let resizeTimer = null;
 let focusFlushTimer = null;
@@ -177,23 +181,48 @@ function bindHostEvents() {
         const b = window.STBubbleSkinBridge;
         if (b && typeof b.subscribe === 'function') {
             bridgeUnsub = b.subscribe((ev) => {
-                if (ev?.type === 'profiles_updated' || ev?.type === 'character_info_updated') {
-                    if (syncContactsFromBubbleBridge() > 0) safeRerenderShell();
+                const t = ev?.type || '';
+                if (t === 'theme_changed') {
+                    syncLifeLinkThemeNow();
+                } else if (t === 'profiles_updated' || t === 'character_info_updated' || t === 'settings_imported' || t === 'palettes_changed') {
+                    syncContactsFromBubbleBridge();
+                    syncLifeLinkThemeNow();
+                    safeRerenderShell();
                 }
             });
         }
     };
     bindBridgeSub();
-    window.addEventListener('stbs:bridge-ready', () => {
+    bridgeReadyHandler = () => {
         bindBridgeSub();
         syncContactsFromBubbleBridge();
+        syncLifeLinkThemeNow();
         safeRerenderShell();
-    });
+    };
+    window.addEventListener('stbs:bridge-ready', bridgeReadyHandler);
+    // 单装或宿主切日夜时实时同步悬浮球与已打开外壳的主题
+    let themeSyncTimer = null;
+    const onHostThemeMutate = () => {
+        if (document.hidden || themeSyncTimer) return;
+        themeSyncTimer = setTimeout(() => { themeSyncTimer = null; syncLifeLinkThemeNow(); }, 220);
+    };
+    if (window.matchMedia) {
+        hostThemeMq = window.matchMedia('(prefers-color-scheme: dark)');
+        hostThemeMqHandler = onHostThemeMutate;
+        hostThemeMq.addEventListener('change', hostThemeMqHandler);
+    }
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+        hostThemeObs = new MutationObserver(onHostThemeMutate);
+        hostThemeObs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+    }
     window.addEventListener('resize', handleViewportResize);
     document.addEventListener('focusout', handleFocusOut);
 }
 
 function bootstrap() {
+    if (typeof window !== 'undefined' && typeof window.__llCleanup === 'function') {
+        try { window.__llCleanup(); } catch { /* ignore */ }
+    }
     if (initialized) return;
     initialized = true;
     try {
@@ -207,12 +236,25 @@ function bootstrap() {
         syncPromptInjectionToST();
         bindHostEvents();
         startProactiveScheduler({ onPush: showPhoneBanner, onRerender: safeRerenderShell });
+        if (typeof window !== 'undefined') {
+            window.__llCleanup = () => {
+                try { bridgeUnsub?.(); } catch {}
+                bridgeUnsub = null;
+                try { hostThemeObs?.disconnect(); } catch {}
+                try { hostThemeMq?.removeEventListener('change', hostThemeMqHandler); } catch {}
+                if (bridgeReadyHandler) window.removeEventListener('stbs:bridge-ready', bridgeReadyHandler);
+                window.removeEventListener('resize', handleViewportResize);
+                document.removeEventListener('focusout', handleFocusOut);
+                initialized = false;
+            };
+        }
         // 兜底重试：防止 BubbleSkin 异步加载晚于 LifeLink 导致首次桥接角色未同步
         setTimeout(() => { if (syncContactsFromBubbleBridge() > 0) safeRerenderShell(); }, 700);
         setTimeout(() => { if (syncContactsFromBubbleBridge() > 0) safeRerenderShell(); }, 2200);
         console.log(MODULE_TAG, `已就绪 (v${ASSET_VERSION})`);
     } catch (err) {
         console.error(MODULE_TAG, '初始化失败:', err);
+        try { globalThis.toastr?.error?.(`初始化失败：${err?.message || err}`, 'LifeLink'); } catch {}
     }
 }
 

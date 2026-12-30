@@ -50,9 +50,8 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
         <div class="ll-card-col ll-form-grid">
             <div class="ll-pane-head">
                 <b>主动生态</b>
-                <div style="display:flex; gap:5px;">
-                    <button type="button" class="ll-btn-xs ${p.enabled ? 'll-btn-pri' : ''}" id="ll-eco-all-on">全开</button>
-                    <button type="button" class="ll-btn-xs ${!p.enabled ? 'll-btn-pri' : ''}" id="ll-eco-all-off">全关</button>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <button type="button" class="ll-sw-pill ${p.enabled ? 'is-on' : ''}" id="ll-eco-toggle">${p.enabled ? '已开启' : '已停用'}</button>
                     <button type="button" class="ll-btn-xs" id="ll-eco-now">立即推进</button>
                 </div>
             </div>
@@ -118,9 +117,8 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
         <div class="ll-card-col ll-form-grid">
             <div class="ll-pane-head">
                 <b>轻弹幕播报</b>
-                <div style="display:flex; gap:5px;">
-                    <button type="button" class="ll-btn-xs ${d.enabled ? 'll-btn-pri' : ''}" id="ll-dm-on">全开</button>
-                    <button type="button" class="ll-btn-xs ${!d.enabled ? 'll-btn-pri' : ''}" id="ll-dm-off">全关</button>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <button type="button" class="ll-sw-pill ${d.enabled ? 'is-on' : ''}" id="ll-dm-toggle">${d.enabled ? '已开启' : '已停用'}</button>
                     <button type="button" class="ll-btn-xs" id="ll-dm-test">预览</button>
                 </div>
             </div>
@@ -138,8 +136,8 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
     `;
 
     const redraw = () => renderEcoSettingsPane(container, { rerender, notify });
-    container.querySelector('#ll-eco-all-on').onclick = () => { p.enabled = true; if (p.driveMode === 'manual') p.driveMode = 'story'; Object.values(p.apps).forEach((x) => { if (x.mode === 'off') x.mode = 'follow'; }); saveSettings(); redraw(); };
-    container.querySelector('#ll-eco-all-off').onclick = () => { p.enabled = false; saveSettings(); redraw(); };
+    // 生态总开关只改 p.enabled，绝不篡改用户已配置的 driveMode 或单应用设置
+    container.querySelector('#ll-eco-toggle').onclick = () => { p.enabled = !p.enabled; saveSettings(); redraw(); };
     container.querySelector('#ll-eco-now').onclick = async (e) => {
         const b = e.currentTarget; b.disabled = true; b.textContent = '推进中…';
         try {
@@ -162,8 +160,7 @@ export function renderEcoSettingsPane(container, { rerender, notify }) {
     container.querySelector('#ll-g-cap').onchange = (e) => { g.unreadCapEnabled = e.target.checked; saveSettings(); };
     bindLiveNum(container.querySelector('#ll-g-capnum'), (v) => { g.unreadCapCount = Math.max(1, Number(v) || 3); });
 
-    container.querySelector('#ll-dm-on').onclick = () => { d.enabled = true; Object.keys(d.apps).forEach((k) => { d.apps[k] = true; }); saveSettings(); redraw(); };
-    container.querySelector('#ll-dm-off').onclick = () => { d.enabled = false; saveSettings(); redraw(); };
+    container.querySelector('#ll-dm-toggle').onclick = () => { d.enabled = !d.enabled; saveSettings(); redraw(); };
     container.querySelector('#ll-dm-test').onclick = () => { emitDanmakuNotice({ app: 'wechat', title: '林晚', body: '门没锁，回来顺路带杯热美式。' }); };
     container.querySelectorAll('#ll-dm-style button').forEach((b) => { b.onclick = () => { d.style = b.dataset.ds; saveSettings(); redraw(); }; });
     container.querySelectorAll('[data-dma]').forEach((b) => { b.onclick = () => { d.apps[b.dataset.dma] = d.apps[b.dataset.dma] === false; saveSettings(); redraw(); }; });

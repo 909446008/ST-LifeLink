@@ -86,6 +86,16 @@ export function getUnreadCount() {
     return getTotalBadgeCount();
 }
 
+export function syncLifeLinkThemeNow() {
+    applyLifeLinkTheme(overlayEl, fabEl);
+    if (!overlayEl) return;
+    const s = getSettings();
+    const curMode = s.themeMode || 'auto';
+    overlayEl.querySelectorAll('#ll-theme-seg button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tm === curMode);
+    });
+}
+
 export function updateFabBadge() {
     if (!fabEl) return;
     const n = getUnreadCount();
@@ -248,10 +258,8 @@ export function renderShellContent() {
         modeBar.style.display = (mobile || s.lockDeviceMode) ? 'none' : 'inline-flex';
         modeBar.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.m === mode));
     }
-    const autoBtn = overlayEl.querySelector('#ll-t-auto');
-    if (autoBtn) autoBtn.classList.toggle('active', (s.themeMode || 'auto') === 'auto');
-    const manBtn = overlayEl.querySelector('#ll-t-man');
-    if (manBtn) manBtn.innerHTML = svgIcon(effTheme === 'light' ? 'sun' : 'moon', 13);
+    const curThemeMode = s.themeMode || 'auto';
+    overlayEl.querySelectorAll('#ll-theme-seg button').forEach((b) => b.classList.toggle('active', b.dataset.tm === curThemeMode));
     const tileBtn = overlayEl.querySelector('#ll-tile-btn');
     if (tileBtn) tileBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
     const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
@@ -412,10 +420,13 @@ export function openLifeLinkShell(target = '') {
                         <button type="button" data-m="tablet">平板</button>
                         <button type="button" data-m="desktop">电脑</button>
                     </div>
-                    <button type="button" class="ll-tbtn" id="ll-mac-qbtn" title="委托任务" style="display:none;">委托</button>
+                    <button type="button" class="ll-tbtn" id="ll-mac-qbtn" title="显示或隐藏桌面组件" style="display:none;">组件</button>
                     <button type="button" class="ll-tbtn" id="ll-tile-btn" title="平铺所有窗口" style="display:none;align-items:center;gap:3px;">${svgIcon('tile', 13)}</button>
-                    <button type="button" class="ll-tbtn" id="ll-t-auto" title="自动日夜">自动</button>
-                    <button type="button" class="ll-tbtn" id="ll-t-man" title="切换浅色/深色"></button>
+                    <div class="ll-mode-switch ll-theme-seg" id="ll-theme-seg" role="group" aria-label="外观模式">
+                        <button type="button" data-tm="auto" title="跟随系统或 BubbleSkin">自动</button>
+                        <button type="button" data-tm="light" title="浅色模式">浅</button>
+                        <button type="button" data-tm="dark" title="深色模式">深</button>
+                    </div>
                     <button type="button" class="ll-close" id="ll-close" aria-label="关闭">×</button>
                 </div>
             </div>
@@ -441,7 +452,7 @@ export function openLifeLinkShell(target = '') {
         const ae = document.activeElement;
         const tag = String(ae?.tagName || '').toUpperCase();
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
-        if (document.querySelector('.ll-dlg-mask, .ll-csel-menu')) return;
+        if (document.querySelector('.ll-dlg-mask, .ll-csel-menu, #stbs-modal-overlay, #stbs-av-studio, .stbs-lb-mask, .stbs-qpop, #stbs-qdrawer-mask')) return;
         closeLifeLinkShell();
     };
     document.addEventListener('keydown', shellEscHandler);
@@ -463,27 +474,19 @@ export function openLifeLinkShell(target = '') {
             renderShellContent();
         };
     });
-    function syncThemeButtonsOnly() {
-        if (!overlayEl) return;
-        const s = getSettings();
-        const eff = getEffectiveThemeMode();
-        applyLifeLinkTheme(overlayEl, fabEl);
-        const autoBtn = overlayEl.querySelector('#ll-t-auto');
-        if (autoBtn) autoBtn.classList.toggle('active', (s.themeMode || 'auto') === 'auto');
-        const manBtn = overlayEl.querySelector('#ll-t-man');
-        if (manBtn) manBtn.innerHTML = svgIcon(eff === 'light' ? 'sun' : 'moon', 13);
-    }
-    overlayEl.querySelector('#ll-t-auto').onclick = () => {
-        const s = getSettings();
-        s.themeMode = s.themeMode === 'auto' ? (s.themeManual || 'dark') : 'auto';
-        saveSettings(); syncThemeButtonsOnly();
-    };
-    overlayEl.querySelector('#ll-t-man').onclick = () => {
-        const s = getSettings();
-        const next = getEffectiveThemeMode() === 'dark' ? 'light' : 'dark';
-        s.themeMode = next; s.themeManual = next;
-        saveSettings(); syncThemeButtonsOnly();
-    };
+    overlayEl.querySelectorAll('#ll-theme-seg button').forEach((b) => {
+        b.onclick = () => {
+            const s = getSettings();
+            const tm = b.dataset.tm || 'auto';
+            s.themeMode = tm;
+            if (tm === 'light' || tm === 'dark') {
+                s.themeManual = tm;
+                s.followBubbleTheme = false;
+            }
+            saveSettings();
+            syncLifeLinkThemeNow();
+        };
+    });
     overlayEl.querySelector('#ll-mac-qbtn').onclick = () => {
         const s = getSettings();
         if (!s.desktopWidgets) s.desktopWidgets = { visible: true };
@@ -557,7 +560,19 @@ export function mountLifeLinkFab() {
         const mob = isMobTouch();
         const minTop = mob ? 64 : 56;
         const maxTop = window.innerHeight - (mob ? 96 : 60);
-        const topPx = Math.max(minTop, Math.min(maxTop, (window.innerHeight * (Number(pos.topPct) || 56)) / 100));
+        let topPx = Math.max(minTop, Math.min(maxTop, (window.innerHeight * (Number(pos.topPct) || 56)) / 100));
+        // 与 BubbleSkin B 悬浮球同侧自动避让
+        const peer = document.getElementById('stbs-fab');
+        if (peer && peer.style.display !== 'none') {
+            const peerLeft = peer.classList.contains('stbs-fab-side-left');
+            const selfLeft = pos.side === 'left';
+            if (peerLeft === selfLeft) {
+                const peerTop = parseFloat(peer.style.top) || peer.getBoundingClientRect().top || 0;
+                if (peerTop > 0 && Math.abs(topPx - peerTop) < 54) {
+                    topPx = (peerTop - 56 >= minTop) ? (peerTop - 56) : Math.min(maxTop, peerTop + 56);
+                }
+            }
+        }
         fabEl.style.top = `${Math.round(topPx)}px`;
         fabEl.classList.toggle('ll-fab-mobile', mob);
         fabEl.classList.toggle('ll-fab-side-left', pos.side === 'left');
