@@ -8,6 +8,7 @@ import { getSettings } from './settings.js';
 import { getChatState } from './storage.js';
 import { runLifeLinkAi } from './ai-router.js';
 import { generateSceneImage } from './media-store.js';
+import { isIndependentTtsConfigured, speakViaIndependentTts, stopLocalTtsOnly } from './bridge-client.js';
 
 export function installLifeLinkBridge() {
     if (typeof window === 'undefined') return null;
@@ -23,6 +24,15 @@ export function installLifeLinkBridge() {
             const s = getSettings();
             return { mode: s.ttsMode, apiUrl: s.ttsApiUrl, femaleVoice: s.ttsFemaleVoice, maleVoice: s.ttsMaleVoice };
         },
+        tts: Object.freeze({
+            isConfigured: () => isIndependentTtsConfigured(),
+            getConfig: () => {
+                const s = getSettings();
+                return { mode: s.ttsMode, apiUrl: s.ttsApiUrl || '', femaleVoice: s.ttsFemaleVoice || '', maleVoice: s.ttsMaleVoice || '' };
+            },
+            speak: (item) => speakViaIndependentTts(item || {}),
+            stop: () => stopLocalTtsOnly(),
+        }),
         getWorldTime: () => ({ ...(getChatState().worldTime || {}) }),
         getWallet: () => {
             const w = getChatState().wallet;

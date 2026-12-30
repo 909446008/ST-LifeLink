@@ -9,7 +9,7 @@ import { getChatState, createEmptyChatState, triggerSessionResetHooks } from './
 import { listAvailableModelChoices, fetchModelsForLocalProfile, testLocalAiProfile } from './ai-router.js';
 import { getEffectiveMvuPaths, syncFromMvuToLifeLink } from './mvu-sync.js';
 import { scanStoryFloorAndSync, syncPromptInjectionToST } from './story-sync.js';
-import { hasBubbleBridge, getBubbleBridge, speakViaTts, stopTtsPlayback } from './bridge-client.js';
+import { hasBubbleBridge, getBubbleBridge, speakViaTts, stopTtsPlayback, getEffectiveLifeLinkTtsLabel } from './bridge-client.js';
 import { getVoiceCacheStats, clearAllVoiceBlobs } from './audio-store.js';
 import { getMediaCacheStats, clearAllMediaBlobs } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
@@ -254,7 +254,10 @@ export function renderSettingsApp(root, { rerender, notify }) {
     const mvu = getEffectiveMvuPaths();
     body.innerHTML = `
         <div class="ll-card-col ll-form-grid">
-            <div class="ll-pane-head"><b>语音播报（TTS）</b><div style="display:flex; gap:6px;"><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-s-ttstest">试听</button><button type="button" class="ll-btn-xs" id="ll-s-ttsstop">停止</button></div></div>
+            <div class="ll-pane-head">
+                <div><b>语音播报（TTS）</b><span class="ll-chip" style="margin-left:6px;">${escapeHtml(getEffectiveLifeLinkTtsLabel())}</span></div>
+                <div style="display:flex; gap:6px;"><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-s-ttstest">试听</button><button type="button" class="ll-btn-xs" id="ll-s-ttsstop">停止</button></div>
+            </div>
             <div class="ll-seg" id="ll-s-ttsmode">
                 <button type="button" class="${(s.ttsMode || 'bridge') === 'bridge' ? 'active' : ''}" data-tm="bridge">跟随 BubbleSkin</button>
                 <button type="button" class="${s.ttsMode === 'independent' ? 'active' : ''}" data-tm="independent">独立接口</button>
