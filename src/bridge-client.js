@@ -4,6 +4,8 @@
  * 未安装时静默降级，确保 ST-LifeLink 100% 可独立运行。
  */
 
+import { getSettings } from './settings.js';
+
 export function getBubbleBridge() {
     if (typeof window !== 'undefined' && window.STBubbleSkinBridge?.ready) {
         return window.STBubbleSkinBridge;
@@ -85,33 +87,62 @@ export function getBridgeThemeMode() {
     return 'dark';
 }
 
+let localAudio = null;
+
 export function speakViaTts({ name = '', gender = 'unknown', text = '', onStart = null, onEnd = null } = {}) {
     const clean = String(text || '').trim();
     if (!clean) return false;
+    const s = getSettings();
+    const mode = s.ttsMode || 'bridge';
     const b = getBubbleBridge();
-    if (b?.tts && typeof b.tts.speak === 'function') {
+
+    if (mode === 'bridge' && b?.tts && typeof b.tts.speak === 'function') {
         b.tts.speak({ name, gender, text: clean, onStart, onEnd });
         return true;
     }
-    if (typeof window !== 'undefined' && window.speechSynthesis) {
+
+    const playBrowser = () => {
+        if (typeof window === 'undefined' || !window.speechSynthesis) { onEnd?.(); return; }
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(clean);
         u.lang = 'zh-CN';
-        if (typeof onStart === 'function') onStart();
-        u.onend = () => { if (typeof onEnd === 'function') onEnd(); };
-        u.onerror = () => { if (typeof onEnd === 'function') onEnd(); };
+        onStart?.();
+        u.onend = () => onEnd?.();
+        u.onerror = () => onEnd?.();
         window.speechSynthesis.speak(u);
+    };
+
+    if (mode === 'independent' && (s.ttsApiUrl || '').trim()) {
+        stopTtsPlayback();
+        onStart?.();
+        const voice = gender === 'male' ? (s.ttsMaleVoice || 'zh-CN-YunxiNeural') : (s.ttsFemaleVoice || 'zh-CN-XiaoxiaoNeural');
+        const headers = { 'Content-Type': 'application/json' };
+        if ((s.ttsApiKey || '').trim()) headers.Authorization = `Bearer ${s.ttsApiKey.trim()}`;
+        fetch(s.ttsApiUrl.trim(), {
+            method: 'POST', headers,
+            body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
+        }).then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.blob();
+        }).then((blob) => {
+            const url = URL.createObjectURL(blob);
+            const a = new Audio(url);
+            localAudio = a;
+            a.onended = () => { URL.revokeObjectURL(url); if (localAudio === a) localAudio = null; onEnd?.(); };
+            a.onerror = () => { URL.revokeObjectURL(url); if (localAudio === a) localAudio = null; playBrowser(); };
+            a.play().catch(() => playBrowser());
+        }).catch(() => playBrowser());
         return true;
     }
-    return false;
+
+    playBrowser();
+    return true;
 }
 
 export function stopTtsPlayback() {
+    if (localAudio) { try { localAudio.pause(); localAudio.src = ''; } catch { /* ignore */ } localAudio = null; }
     const b = getBubbleBridge();
-    if (b?.tts && typeof b.tts.stop === 'function') {
-        b.tts.stop();
-        return;
-    }
+    if (b?.tts && typeof b.tts.stop === 'function') b.tts.stop();
     if (typeof window !== 'undefined' && window.speechSynthesis) {
         try { window.speechSynthesis.cancel(); } catch { /* ignore */ }
     }

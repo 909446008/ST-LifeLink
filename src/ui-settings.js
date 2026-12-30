@@ -8,7 +8,7 @@ import { getChatState, createEmptyChatState } from './storage.js';
 import { listAvailableModelChoices } from './ai-router.js';
 import { getEffectiveMvuPaths, syncFromMvuToLifeLink } from './mvu-sync.js';
 import { scanStoryFloorAndSync, syncPromptInjectionToST } from './story-sync.js';
-import { hasBubbleBridge } from './bridge-client.js';
+import { hasBubbleBridge, speakViaTts } from './bridge-client.js';
 
 export function renderSettingsApp(root, { rerender, notify }) {
     const s = getSettings();
@@ -65,6 +65,20 @@ export function renderSettingsApp(root, { rerender, notify }) {
                         <input class="ll-input ll-mvu-in" data-k="${k}" placeholder="${escapeHtml(autoVal || '留空自动探测')}" value="${escapeHtml(s.mvuPathOverrides?.[k] || '')}" />
                     </div>
                 `).join('')}
+            </div>
+
+            <div class="ll-sec-title">语音通道</div>
+            <div class="ll-card-col ll-form-grid">
+                <div class="ll-seg" id="ll-s-ttsmode">
+                    <button type="button" class="${(s.ttsMode || 'bridge') === 'bridge' ? 'active' : ''}" data-tm="bridge">跟随 BubbleSkin</button>
+                    <button type="button" class="${s.ttsMode === 'independent' ? 'active' : ''}" data-tm="independent">独立接口</button>
+                    <button type="button" class="${s.ttsMode === 'browser' ? 'active' : ''}" data-tm="browser">浏览器内置</button>
+                </div>
+                ${s.ttsMode === 'independent' ? `
+                    <div class="ll-field"><span>TTS 接口地址</span><input class="ll-input" id="ll-s-ttsurl" placeholder="https://tts.apizy.icu/v1/audio/speech" value="${escapeHtml(s.ttsApiUrl || '')}" /></div>
+                    <div class="ll-field"><span>API Key（同源可留空）</span><input class="ll-input" type="password" id="ll-s-ttskey" value="${escapeHtml(s.ttsApiKey || '')}" /></div>
+                ` : ''}
+                <div><button type="button" class="ll-btn-xs" id="ll-s-ttstest">试听语音</button></div>
             </div>
 
             <div class="ll-sec-title">数据</div>
@@ -145,6 +159,15 @@ export function renderSettingsApp(root, { rerender, notify }) {
     root.querySelectorAll('.ll-mvu-in').forEach((inp) => {
         inp.onchange = () => { s.mvuPathOverrides[inp.dataset.k] = inp.value.trim(); saveSettings(); };
     });
+
+    root.querySelectorAll('#ll-s-ttsmode button').forEach((b) => {
+        b.onclick = () => { s.ttsMode = b.dataset.tm; saveSettings(); rerender(); };
+    });
+    const ttsUrlIn = root.querySelector('#ll-s-ttsurl');
+    if (ttsUrlIn) ttsUrlIn.onchange = (e) => { s.ttsApiUrl = e.target.value.trim(); saveSettings(); };
+    const ttsKeyIn = root.querySelector('#ll-s-ttskey');
+    if (ttsKeyIn) ttsKeyIn.onchange = (e) => { s.ttsApiKey = e.target.value.trim(); saveSettings(); };
+    root.querySelector('#ll-s-ttstest').onclick = () => speakViaTts({ name: '林晚', gender: 'female', text: '微信语音通道测试正常。' });
 
     root.querySelector('#ll-s-exp').onclick = () => {
         const blob = new Blob([JSON.stringify(exportLifeLinkSettings(), null, 2)], { type: 'application/json' });

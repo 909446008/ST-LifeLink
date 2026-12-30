@@ -37,6 +37,12 @@ export function createDefaultSettings() {
         liteModelRef: 'auto',
         taskModelRefs: {}, // taskId -> modelRef
         localAiProfiles: [], // 独立安装时可自配 OpenAI 兼容端点
+        // 语音通道（bridge=优先复用 BubbleSkin | independent=独立 OpenAI/Edge-TTS 接口 | browser=浏览器内置）
+        ttsMode: 'bridge',
+        ttsApiUrl: '/_edgetts/v1/audio/speech',
+        ttsApiKey: '',
+        ttsFemaleVoice: 'zh-CN-XiaoxiaoNeural',
+        ttsMaleVoice: 'zh-CN-YunxiNeural',
         // MVU / 状态栏同步
         mvuAutoDetect: true,
         mvuAllowDirectWrite: false, // 默认安全软回写；开启后仅写用户确认过的绑定路径
@@ -110,6 +116,7 @@ export function exportLifeLinkSettings({ includeSecrets = false } = {}) {
     const copy = deepClone(getSettings());
     if (!includeSecrets) {
         for (const p of (copy.localAiProfiles || [])) p.apiKey = '';
+        copy.ttsApiKey = '';
     }
     return { schema: 'ST-LifeLink', version: '1.0.0', exportedAt: Date.now(), settings: copy };
 }
