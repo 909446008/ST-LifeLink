@@ -52,10 +52,12 @@ function bindDragAndResize(cardEl, headEl, rzEl, stageEl, box, minW = 210, minH 
         const up = () => {
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', up);
             saveSettings();
         };
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
     });
 
     rzEl.addEventListener('pointerdown', (e) => {
@@ -72,10 +74,12 @@ function bindDragAndResize(cardEl, headEl, rzEl, stageEl, box, minW = 210, minH 
         const up = () => {
             window.removeEventListener('pointermove', move);
             window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', up);
             saveSettings();
         };
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
     });
 }
 

@@ -13,7 +13,7 @@ import { setDanmakuJumpHandler, emitDanmakuNotice } from './ui-danmaku.js';
 import { renderDesktopWidgetsLayer, syncDesktopWidgetsContent } from './ui-desktop-widgets.js';
 import { stopTtsPlayback, getBubbleBridge, fetchIndependentVoiceBlob } from './bridge-client.js';
 import { closeActiveCustomSelect } from './ui-select.js';
-import { renderWeChatApp } from './ui-wechat.js';
+import { renderWeChatApp, disposeWeChatTimers } from './ui-wechat.js';
 import { renderQqApp } from './ui-qq.js';
 import { renderTiebaApp } from './ui-tieba.js';
 import { renderDouyinApp } from './ui-douyin.js';
@@ -60,15 +60,14 @@ let shellDragApi = null;
 let activeApp = ''; // '' 表示在 iOS / iPadOS 主屏幕桌面
 let wechatSubView = 'chats';
 let activePeerNorm = '';
-let desktopQuestOpen = false;
 let bannerTimer = null;
 let liveClockTimer = null;
+let shellEscHandler = null;
 
 registerSessionResetHook(() => {
     activeApp = '';
     wechatSubView = 'chats';
     activePeerNorm = '';
-    desktopQuestOpen = false;
     resetTabletMultitask();
 });
 
@@ -130,6 +129,8 @@ export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '', su
 export function closeLifeLinkShell() {
     closeActiveCustomSelect();
     stopTtsPlayback();
+    disposeWeChatTimers();
+    if (shellEscHandler) { document.removeEventListener('keydown', shellEscHandler); shellEscHandler = null; }
     if (liveClockTimer) { clearInterval(liveClockTimer); liveClockTimer = null; }
     if (overlayEl) { overlayEl.remove(); overlayEl = null; shellDragApi = null; }
     updateFabBadge();
@@ -390,8 +391,7 @@ export function openLifeLinkShell(target = '') {
         if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(APPS.find((a) => a.id === opts.app) || APPS[0]);
         else activeApp = opts.app;
     } else if (isExplicitHome) {
-        if (getEffectiveShellMode() === 'desktop') desktopQuestOpen = true;
-        else activeApp = '';
+        if (getEffectiveShellMode() !== 'desktop') activeApp = '';
     }
     if (overlayEl) { renderShellContent(); return; }
 
@@ -435,6 +435,16 @@ export function openLifeLinkShell(target = '') {
     );
     overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeLifeLinkShell(); });
     overlayEl.querySelector('#ll-close').onclick = closeLifeLinkShell;
+    if (shellEscHandler) document.removeEventListener('keydown', shellEscHandler);
+    shellEscHandler = (e) => {
+        if (!e || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
+        const ae = document.activeElement;
+        const tag = String(ae?.tagName || '').toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
+        if (document.querySelector('.ll-dlg-mask, .ll-csel-menu')) return;
+        closeLifeLinkShell();
+    };
+    document.addEventListener('keydown', shellEscHandler);
     overlayEl.querySelector('#ll-home-bar').onclick = () => { activeApp = ''; renderShellContent(); };
     overlayEl.querySelectorAll('#ll-mode-switch button').forEach((b) => {
         b.onclick = () => {
@@ -504,7 +514,7 @@ export function openLifeLinkShell(target = '') {
     renderShellContent();
     if (!liveClockTimer) {
         liveClockTimer = setInterval(() => {
-            if (!overlayEl) return;
+            if (!overlayEl || document.hidden) return;
             const st = getChatState();
             if (st.worldTime?.source === 'device') {
                 refreshLiveWorldTime(st);
@@ -608,6 +618,7 @@ export function mountLifeLinkFab() {
         if (moved) { e.preventDefault(); return; }
         openLifeLinkShell();
     });
+    window.addEventListener('resize', () => applyPos());
     setDanmakuJumpHandler((target) => openLifeLinkShell(target));
     updateFabBadge();
 }

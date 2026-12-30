@@ -12,8 +12,9 @@ import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 import { startProactiveScheduler, triggerStoryDrivenProactive, resetSchedulerSessionTimers } from './src/proactive-scheduler.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.5.1';
+const ASSET_VERSION = '2.5.2';
 let initialized = false;
+let bridgeUnsub = null;
 let lastViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
 let resizeTimer = null;
 let focusFlushTimer = null;
@@ -171,7 +172,20 @@ function bindHostEvents() {
         }
     }
 
+    const bindBridgeSub = () => {
+        if (bridgeUnsub || typeof window === 'undefined') return;
+        const b = window.STBubbleSkinBridge;
+        if (b && typeof b.subscribe === 'function') {
+            bridgeUnsub = b.subscribe((ev) => {
+                if (ev?.type === 'profiles_updated' || ev?.type === 'character_info_updated') {
+                    if (syncContactsFromBubbleBridge() > 0) safeRerenderShell();
+                }
+            });
+        }
+    };
+    bindBridgeSub();
     window.addEventListener('stbs:bridge-ready', () => {
+        bindBridgeSub();
         syncContactsFromBubbleBridge();
         safeRerenderShell();
     });

@@ -23,10 +23,10 @@ import { formatFileSize } from './media-attach.js';
 
 let mobileChatOpen = false;
 let payCountdownTimer = null;
-function clearPayCountdownTimer() {
+export function disposeWeChatTimers() {
     if (payCountdownTimer) { clearInterval(payCountdownTimer); payCountdownTimer = null; }
 }
-registerSessionResetHook(() => { mobileChatOpen = false; clearPayCountdownTimer(); });
+registerSessionResetHook(() => { mobileChatOpen = false; disposeWeChatTimers(); });
 
 function isPhoneLayout(root) {
     if (isMobileViewport()) return true;
@@ -39,7 +39,7 @@ function isPhoneLayout(root) {
 }
 
 export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, setSubView, rerender, notify }) {
-    clearPayCountdownTimer();
+    disposeWeChatTimers();
     const st = getChatState();
     expireOverduePayRequests(st);
     const s = getSettings();
@@ -283,7 +283,8 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
     feed.scrollTop = feed.scrollHeight;
     if (feed.querySelector('[data-pay-exp]')) {
         payCountdownTimer = setInterval(() => {
-            if (!feed.isConnected) { clearPayCountdownTimer(); return; }
+            if (!feed.isConnected) { disposeWeChatTimers(); return; }
+            if (document.hidden) return;
             let hitExpire = false;
             feed.querySelectorAll('[data-pay-exp]').forEach((el) => {
                 const exp = Number(el.dataset.payExp) || 0;
@@ -291,7 +292,7 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
                 else if (exp > 0) el.textContent = `有效期内 · ${formatPayRemaining(exp)}`;
             });
             if (hitExpire) {
-                clearPayCountdownTimer();
+                disposeWeChatTimers();
                 if (expireOverduePayRequests(getChatState()) > 0) rerender();
             }
         }, 30000);

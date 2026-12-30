@@ -2,7 +2,7 @@
  * ST-LifeLink · 通讯录 APP（好友申请处理、BubbleSkin 联动同步、人物记忆档与反向回传）
  */
 
-import { escapeHtml, normalizeName, bindSoftConfirm } from './utils.js';
+import { escapeHtml, bindSoftConfirm } from './utils.js';
 import { getChatState, saveChatState, upsertContact, syncContactsFromBubbleBridge, recordPendingStoryEvent } from './storage.js';
 import { getBridgeCharacterAvatars, pushCharacterInfoToBubbleSkin, hasBubbleBridge } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';

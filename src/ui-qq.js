@@ -5,7 +5,7 @@
 import { escapeHtml, getSTContext, uid } from './utils.js';
 import { getSettings } from './settings.js';
 import { getChatState, saveChatState, recordPendingStoryEvent, registerSessionResetHook } from './storage.js';
-import { getBridgeCharacterAvatars, speakViaTts, enqueueViaTts, stopTtsPlayback } from './bridge-client.js';
+import { getBridgeCharacterAvatars, speakViaTts, enqueueViaTts } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateQqGroupReplies } from './community-engine.js';
 import { generateMomentPost } from './wechat-engine.js';

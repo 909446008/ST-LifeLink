@@ -163,9 +163,10 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
                 el.style.left = `${win.x}px`;
                 el.style.top = `${win.y}px`;
             };
-            const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+            const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);
+            window.addEventListener('pointercancel', up);
         });
 
         // 右下角调整单个 App 窗口大小
@@ -183,13 +184,14 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
                 el.dataset.size = getWindowSizeTier(win.w);
             };
             const up = () => {
-                window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+                window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
                 // 跨入/跨出单栏档时需要重建应用结构（列表与详情两级页），其余档位纯 CSS 实时切换
                 const endTier = getWindowSizeTier(win.w);
                 if ((startTier === 'mini') !== (endTier === 'mini')) onStateChange();
             };
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);
+            window.addEventListener('pointercancel', up);
         });
 
         renderAppContent(win.appId, el.querySelector('.ll-mac-wbody'));
@@ -232,12 +234,12 @@ export function bindOuterShellDragResize(shellEl, handleEl, resizeEl, isMobileFn
             shellEl.style.left = `${nl}px`; shellEl.style.top = `${nt}px`;
         };
         const up = () => {
-            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
             const nr = shellEl.getBoundingClientRect();
             getSettings().shellBounds = { left: Math.round(nr.left), top: Math.round(nr.top), width: Math.round(nr.width), height: Math.round(nr.height) };
             saveSettings();
         };
-        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
 
     resizeEl.addEventListener('pointerdown', (e) => {
@@ -253,12 +255,12 @@ export function bindOuterShellDragResize(shellEl, handleEl, resizeEl, isMobileFn
             shellEl.style.width = `${nw}px`; shellEl.style.height = `${nh}px`;
         };
         const up = () => {
-            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
             const nr = shellEl.getBoundingClientRect();
             getSettings().shellBounds = { left: Math.round(nr.left), top: Math.round(nr.top), width: Math.round(nr.width), height: Math.round(nr.height) };
             saveSettings();
         };
-        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
 
     return { applySaved };

@@ -109,7 +109,8 @@ export async function runProactiveNow(preferredApp = '') {
 
 async function onHeartbeat() {
     const p = getSettings().proactive;
-    if (!p?.enabled || running) return;
+    if (!p?.enabled || p.driveMode === 'manual' || running) return;
+    if (p.guards?.pauseWhenHidden && typeof document !== 'undefined' && document.hidden) return;
     const now = Date.now();
     for (const key of APP_KEYS) {
         const pol = resolveEffectiveAppPolicy(key);
