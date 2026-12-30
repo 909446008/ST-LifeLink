@@ -10,7 +10,7 @@ import { syncPromptInjectionToST, markPendingEventsSynced, scanStoryFloorAndSync
 import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanner, updateFabBadge } from './src/ui-shell.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '1.2.0';
+const ASSET_VERSION = '2.0.0';
 let initialized = false;
 
 function mountWandMenuEntry() {

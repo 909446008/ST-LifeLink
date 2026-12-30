@@ -90,9 +90,9 @@ export function getBridgeThemeMode() {
 
 let localAudio = null;
 
-export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId = '', onStart = null, onEnd = null } = {}) {
+export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId = '', onStart = null, onEnd = null, onError = null } = {}) {
     const clean = String(text || '').trim();
-    if (!clean && !audioId) return false;
+    if (!clean && !audioId) { onError?.(new Error('文本为空')); return false; }
     const s = getSettings();
     const mode = s.ttsMode || 'bridge';
     const b = getBubbleBridge();
@@ -103,42 +103,74 @@ export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId 
         const a = new Audio(url);
         localAudio = a;
         a.onended = () => { if (localAudio === a) localAudio = null; onEnd?.(); };
-        a.onerror = () => { if (localAudio === a) localAudio = null; fallbackFn(); };
-        a.play().catch(() => fallbackFn());
+        a.onerror = () => { if (localAudio === a) localAudio = null; fallbackFn(new Error('浏览器音频解码失败')); };
+        a.play().catch((e) => fallbackFn(new Error(e?.message || '浏览器拦截自动播放，请再次点击')));
+    };
+
+    const playBrowser = (prevErr = null) => {
+        if (typeof window === 'undefined' || !window.speechSynthesis) {
+            onEnd?.();
+            onError?.(prevErr || new Error('当前浏览器/APK WebView 不支持内置语音，请改用「独立接口」'));
+            return;
+        }
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.lang = 'zh-CN';
+        const zh = voices.find((v) => /zh/i.test(v.lang));
+        if (zh) u.voice = zh;
+        let started = false;
+        onStart?.();
+        u.onstart = () => { started = true; };
+        u.onend = () => onEnd?.();
+        u.onerror = (ev) => {
+            onEnd?.();
+            onError?.(prevErr || new Error(`内置语音播放失败（${ev?.error || '无可用中文语音包'}），建议切换「独立接口」`));
+        };
+        window.speechSynthesis.speak(u);
+        setTimeout(() => {
+            if (!started && !window.speechSynthesis.speaking) {
+                onEnd?.();
+                if (prevErr) onError?.(prevErr);
+            }
+        }, 1200);
     };
 
     const runSynthesis = () => {
         if (!clean) { onEnd?.(); return; }
         if (mode === 'bridge' && b?.tts && typeof b.tts.speak === 'function') {
-            b.tts.speak({ name, gender, text: clean, onStart, onEnd });
+            b.tts.speak({ name, gender, text: clean, onStart, onEnd, onError });
             return;
         }
-        const playBrowser = () => {
-            if (typeof window === 'undefined' || !window.speechSynthesis) { onEnd?.(); return; }
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(clean);
-            u.lang = 'zh-CN';
-            onStart?.();
-            u.onend = () => onEnd?.();
-            u.onerror = () => onEnd?.();
-            window.speechSynthesis.speak(u);
-        };
-        if (mode === 'independent' && (s.ttsApiUrl || '').trim()) {
+        if (mode === 'independent' || (mode === 'bridge' && !b?.tts)) {
+            const apiUrl = String(s.ttsApiUrl || '').trim();
+            if (!apiUrl) {
+                onError?.(new Error('未填写 TTS 接口地址'));
+                return;
+            }
             stopTtsPlayback();
             onStart?.();
             const voice = gender === 'male' ? (s.ttsMaleVoice || 'zh-CN-YunxiNeural') : (s.ttsFemaleVoice || 'zh-CN-XiaoxiaoNeural');
             const headers = { 'Content-Type': 'application/json' };
             if ((s.ttsApiKey || '').trim()) headers.Authorization = `Bearer ${s.ttsApiKey.trim()}`;
-            fetch(s.ttsApiUrl.trim(), {
+            fetch(apiUrl, {
                 method: 'POST', headers,
                 body: JSON.stringify({ model: 'tts-1', input: clean, voice }),
-            }).then((r) => {
-                if (!r.ok) throw new Error(`HTTP ${r.status}`);
-                return r.blob();
+            }).then(async (r) => {
+                if (!r.ok) {
+                    const detail = r.status === 403 ? '鉴权失败，跨站/手机APK需填写 API Key' : (r.status === 404 ? '接口地址不存在' : `HTTP ${r.status}`);
+                    throw new Error(detail);
+                }
+                const blob = await r.blob();
+                if (!blob || blob.size < 200) throw new Error('返回音频为空');
+                return blob;
             }).then(async (blob) => {
                 const cachedUrl = audioId ? await saveVoiceBlob(audioId, blob) : URL.createObjectURL(blob);
-                playBlobUrl(cachedUrl, playBrowser);
-            }).catch(() => playBrowser());
+                playBlobUrl(cachedUrl, (e) => { onEnd?.(); onError?.(e); });
+            }).catch((err) => {
+                onEnd?.();
+                onError?.(err);
+            });
             return;
         }
         playBrowser();
@@ -146,7 +178,7 @@ export function speakViaTts({ name = '', gender = 'unknown', text = '', audioId 
 
     if (audioId) {
         getVoiceAudioUrl(audioId).then((cachedUrl) => {
-            if (cachedUrl) playBlobUrl(cachedUrl, runSynthesis);
+            if (cachedUrl) playBlobUrl(cachedUrl, () => runSynthesis());
             else runSynthesis();
         });
         return true;

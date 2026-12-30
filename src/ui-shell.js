@@ -1,11 +1,11 @@
 /**
- * ST-LifeLink · 三态响应式外壳（手机 / 平板 / 电脑，移动端锁死全屏手机态）+ 悬浮入口 + 锁屏通知横幅
+ * ST-LifeLink · 三端苹果风操作系统外壳（iOS 主屏 / iPadOS 横屏桌面 / macOS 多窗口）+ 极简 L 悬浮球
  */
 
-import { escapeHtml, formatWorldClock, isMobileViewport } from './utils.js';
+import { escapeHtml, formatWorldClock, formatMoney, isMobileViewport } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, syncContactsFromBubbleBridge } from './storage.js';
-import { getBridgeThemeMode } from './bridge-client.js';
+import { applyLifeLinkTheme, getEffectiveThemeMode } from './theme.js';
 import { renderWeChatApp } from './ui-wechat.js';
 import { renderQqApp } from './ui-qq.js';
 import { renderTiebaApp } from './ui-tieba.js';
@@ -13,36 +13,41 @@ import { renderDouyinApp } from './ui-douyin.js';
 import { renderContactsApp } from './ui-contacts.js';
 import { renderCalendarApp, renderNotesApp, renderBagWalletApp } from './ui-life.js';
 import { renderSettingsApp } from './ui-settings.js';
+import {
+    snapshotScrollPositions,
+    restoreScrollPositions,
+    getOpenDesktopWindows,
+    getFocusedDesktopAppId,
+    openOrFocusDesktopWindow,
+    renderDesktopWindows,
+    bindOuterShellDragResize,
+} from './ui-desktop-wm.js';
 
 const APPS = [
-    { id: 'wechat', label: '微信', icon: '💬' },
-    { id: 'qq', label: 'QQ', icon: '🐧' },
-    { id: 'tieba', label: '贴吧', icon: '📌' },
-    { id: 'douyin', label: '抖音', icon: '🎵' },
-    { id: 'contacts', label: '通讯录', icon: '👤' },
-    { id: 'calendar', label: '日历', icon: '📅' },
-    { id: 'notes', label: '备忘录', icon: '📝' },
-    { id: 'wallet', label: '钱包背包', icon: '🎒' },
-    { id: 'settings', label: '设置', icon: '⚙' },
+    { id: 'wechat', label: '微信', bg: 'linear-gradient(145deg,#22c55e,#16a34a)', svg: '<path d="M9 11a5.5 4.6 0 1 1 2.2 3.7L8.5 16l.5-2.1A4.4 4.4 0 0 1 9 11Z"/><path d="M15.5 13a4.2 3.6 0 1 1 1.7 2.9l1.3.9-.3-1.5A3.5 3.5 0 0 0 15.5 13Z"/>', dock: true },
+    { id: 'qq', label: 'QQ', bg: 'linear-gradient(145deg,#38bdf8,#2563eb)', svg: '<circle cx="12" cy="9" r="4"/><path d="M6.5 18.5c1-3.5 3-5 5.5-5s4.5 1.5 5.5 5"/>', dock: true },
+    { id: 'tieba', label: '贴吧', bg: 'linear-gradient(145deg,#60a5fa,#4f46e5)', svg: '<rect x="5" y="4.5" width="14" height="15" rx="3"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4.5"/>', dock: false },
+    { id: 'douyin', label: '抖音', bg: 'linear-gradient(145deg,#18181b,#27272a)', svg: '<path d="M14 5v9.5a3 3 0 1 1-2-2.8V7.5c1.6 1.5 3.5 2 5 2"/>', dock: true },
+    { id: 'contacts', label: '通讯录', bg: 'linear-gradient(145deg,#818cf8,#6366f1)', svg: '<circle cx="12" cy="8.5" r="3.2"/><path d="M6.5 18.5c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/>', dock: false },
+    { id: 'calendar', label: '日历', bg: 'linear-gradient(145deg,#f87171,#dc2626)', svg: '<rect x="4.5" y="6" width="15" height="13.5" rx="2.5"/><path d="M8 4v3M16 4v3M4.5 10.5h15"/>', dock: false },
+    { id: 'notes', label: '备忘录', bg: 'linear-gradient(145deg,#fbbf24,#d97706)', svg: '<path d="M6 5h12v14H6z"/><path d="M9 9h6M9 13h6M9 16.5h4"/>', dock: false },
+    { id: 'wallet', label: '钱包背包', bg: 'linear-gradient(145deg,#10b981,#0f766e)', svg: '<rect x="4" y="7" width="16" height="11" rx="2.5"/><path d="M15 12.5h5"/>', dock: false },
+    { id: 'settings', label: '设置', bg: 'linear-gradient(145deg,#64748b,#334155)', svg: '<circle cx="12" cy="12" r="3"/><path d="M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.3 6.3l1.6 1.6M16.1 16.1l1.6 1.6M17.7 6.3l-1.6 1.6M7.9 16.1l-1.6 1.6"/>', dock: true },
 ];
 
 let overlayEl = null;
 let fabEl = null;
-let activeApp = 'wechat';
+let shellDragApi = null;
+let activeApp = ''; // '' 表示在 iOS / iPadOS 主屏幕桌面
 let wechatSubView = 'chats';
 let activePeerNorm = '';
 let bannerTimer = null;
 
 function getEffectiveShellMode() {
     if (isMobileViewport()) return 'phone';
-    const m = getSettings().shellMode || 'phone';
-    return ['phone', 'tablet', 'desktop'].includes(m) ? m : 'phone';
-}
-
-function getEffectiveTheme() {
-    const m = getSettings().themeMode || 'auto';
-    if (m === 'light' || m === 'dark') return m;
-    return getBridgeThemeMode();
+    const pref = getSettings().shellMode || 'auto';
+    if (pref === 'phone' || pref === 'tablet' || pref === 'desktop') return pref;
+    return window.innerWidth >= 1080 ? 'desktop' : 'tablet';
 }
 
 export function getUnreadCount() {
@@ -59,8 +64,8 @@ export function updateFabBadge() {
     const n = getUnreadCount();
     const b = fabEl.querySelector('.ll-fab-badge');
     if (b) { b.textContent = n > 99 ? '99+' : String(n); b.style.display = n > 0 ? 'inline-flex' : 'none'; }
-    fabEl.classList.toggle('is-light', getEffectiveTheme() === 'light');
     fabEl.style.display = getSettings().fabVisible !== false ? 'flex' : 'none';
+    applyLifeLinkTheme(overlayEl, fabEl);
 }
 
 export function showToastNotice(msg, level = 'info') {
@@ -69,24 +74,20 @@ export function showToastNotice(msg, level = 'info') {
         else window.toastr.info(msg, 'LifeLink');
         return;
     }
-    showPhoneBanner({ title: 'LifeLink', body: msg, app: activeApp });
+    showPhoneBanner({ title: 'LifeLink', body: msg, app: activeApp || 'wechat' });
 }
 
 export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '' }) {
     if (!getSettings().enableNotifications || typeof document === 'undefined') return;
     let bar = document.getElementById('ll-banner');
-    if (!bar) {
-        bar = document.createElement('div');
-        bar.id = 'll-banner';
-        document.body.appendChild(bar);
-    }
-    bar.className = `ll-banner ${getEffectiveTheme() === 'light' ? 'is-light' : ''}`;
+    if (!bar) { bar = document.createElement('div'); bar.id = 'll-banner'; document.body.appendChild(bar); }
+    bar.className = 'll-banner';
+    applyLifeLinkTheme(overlayEl, fabEl);
     bar.innerHTML = `<div class="ll-banner-t">${escapeHtml(title)}</div><div class="ll-banner-b">${escapeHtml(body)}</div>`;
     bar.onclick = () => {
         bar.classList.remove('is-show');
         if (peerNorm) activePeerNorm = peerNorm;
-        activeApp = app || 'wechat';
-        openLifeLinkShell();
+        openLifeLinkShell(app || 'wechat');
     };
     requestAnimationFrame(() => bar.classList.add('is-show'));
     if (bannerTimer) clearTimeout(bannerTimer);
@@ -95,35 +96,25 @@ export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '' }) 
 }
 
 export function closeLifeLinkShell() {
-    if (overlayEl) { overlayEl.remove(); overlayEl = null; }
+    if (overlayEl) { overlayEl.remove(); overlayEl = null; shellDragApi = null; }
     updateFabBadge();
 }
 
-export function renderShellContent() {
-    if (!overlayEl) return;
-    const st = getChatState();
-    const mobile = isMobileViewport();
-    const mode = getEffectiveShellMode();
-    const theme = getEffectiveTheme();
+function appIconHtml(a, unread = 0, running = false) {
+    const showBadge = (a.id === 'wechat' && unread > 0);
+    return `
+        <button type="button" class="ll-app-tile" data-open-app="${a.id}" title="${a.label}">
+            <span class="ll-app-ico" style="background:${a.bg};">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${a.svg}</svg>
+                ${showBadge ? `<i class="ll-ico-badge">${unread > 99 ? '99+' : unread}</i>` : ''}
+            </span>
+            <span class="ll-app-lb">${a.label}</span>
+            ${running ? '<i class="ll-run-dot"></i>' : ''}
+        </button>
+    `;
+}
 
-    overlayEl.className = `ll-overlay ll-mode-${mode} ${theme === 'light' ? 'is-light' : ''}`;
-    const clockEl = overlayEl.querySelector('#ll-clock');
-    if (clockEl) clockEl.textContent = formatWorldClock(st.worldTime);
-
-    const modeBar = overlayEl.querySelector('#ll-mode-switch');
-    if (modeBar) {
-        modeBar.style.display = mobile ? 'none' : 'inline-flex';
-        modeBar.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.m === mode));
-    }
-
-    const unread = getUnreadCount();
-    overlayEl.querySelectorAll('[data-app]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.app === activeApp);
-        const dot = b.querySelector('.ll-nav-dot');
-        if (dot) dot.style.display = (b.dataset.app === 'wechat' && unread > 0) ? 'inline-block' : 'none';
-    });
-
-    const stage = overlayEl.querySelector('#ll-stage');
+function renderAppInto(appId, container) {
     const deps = {
         activePeerNorm,
         setActivePeer: (n) => { activePeerNorm = n; },
@@ -131,61 +122,210 @@ export function renderShellContent() {
         setSubView: (v) => { wechatSubView = v; },
         rerender: () => renderShellContent(),
         notify: showToastNotice,
-        openWeChatWith: (norm) => { activePeerNorm = norm; activeApp = 'wechat'; wechatSubView = 'chats'; renderShellContent(); },
+        openWeChatWith: (norm) => {
+            activePeerNorm = norm;
+            wechatSubView = 'chats';
+            if (getEffectiveShellMode() === 'desktop') {
+                const stage = overlayEl?.querySelector('#ll-stage');
+                openOrFocusDesktopWindow(APPS[0], stage?.getBoundingClientRect());
+            } else {
+                activeApp = 'wechat';
+            }
+            renderShellContent();
+        },
+    };
+    if (appId === 'wechat') renderWeChatApp(container, deps);
+    else if (appId === 'qq') renderQqApp(container, deps);
+    else if (appId === 'tieba') renderTiebaApp(container, deps);
+    else if (appId === 'douyin') renderDouyinApp(container, deps);
+    else if (appId === 'contacts') renderContactsApp(container, deps);
+    else if (appId === 'calendar') renderCalendarApp(container, deps);
+    else if (appId === 'notes') renderNotesApp(container, deps);
+    else if (appId === 'wallet') renderBagWalletApp(container, deps);
+    else renderSettingsApp(container, deps);
+}
+
+export function renderShellContent() {
+    if (!overlayEl) return;
+    const st = getChatState();
+    const s = getSettings();
+    const mobile = isMobileViewport();
+    const mode = getEffectiveShellMode();
+    const effTheme = getEffectiveThemeMode();
+    const unread = getUnreadCount();
+
+    overlayEl.className = `ll-overlay ll-mode-${mode}`;
+    applyLifeLinkTheme(overlayEl, fabEl);
+
+    const clockEl = overlayEl.querySelector('#ll-clock');
+    if (clockEl) clockEl.textContent = formatWorldClock(st.worldTime);
+    const focusEl = overlayEl.querySelector('#ll-focus-app');
+    if (focusEl) {
+        const curId = mode === 'desktop' ? getFocusedDesktopAppId() : activeApp;
+        const meta = APPS.find((a) => a.id === curId);
+        focusEl.textContent = meta ? meta.label : (mode === 'desktop' ? '桌面' : '主屏幕');
+    }
+
+    const modeBar = overlayEl.querySelector('#ll-mode-switch');
+    if (modeBar) {
+        modeBar.style.display = mobile ? 'none' : 'inline-flex';
+        modeBar.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.m === mode));
+    }
+    const autoBtn = overlayEl.querySelector('#ll-t-auto');
+    if (autoBtn) autoBtn.classList.toggle('active', (s.themeMode || 'auto') === 'auto');
+    const manBtn = overlayEl.querySelector('#ll-t-man');
+    if (manBtn) manBtn.textContent = effTheme === 'light' ? '☀' : '☾';
+
+    const stage = overlayEl.querySelector('#ll-stage');
+    const dock = overlayEl.querySelector('#ll-dock');
+    const homeBar = overlayEl.querySelector('#ll-home-bar');
+    const scrollSnap = snapshotScrollPositions(stage);
+
+    const openApp = (id) => {
+        const meta = APPS.find((a) => a.id === id);
+        if (!meta) return;
+        if (mode === 'desktop') openOrFocusDesktopWindow(meta, stage.getBoundingClientRect());
+        else activeApp = id;
+        renderShellContent();
     };
 
-    if (activeApp === 'wechat') renderWeChatApp(stage, deps);
-    else if (activeApp === 'qq') renderQqApp(stage, deps);
-    else if (activeApp === 'tieba') renderTiebaApp(stage, deps);
-    else if (activeApp === 'douyin') renderDouyinApp(stage, deps);
-    else if (activeApp === 'contacts') renderContactsApp(stage, deps);
-    else if (activeApp === 'calendar') renderCalendarApp(stage, deps);
-    else if (activeApp === 'notes') renderNotesApp(stage, deps);
-    else if (activeApp === 'wallet') renderBagWalletApp(stage, deps);
-    else renderSettingsApp(stage, deps);
+    if (mode === 'desktop') {
+        homeBar.style.display = 'none';
+        dock.style.display = 'flex';
+        const runningIds = new Set(getOpenDesktopWindows().map((w) => w.appId));
+        dock.innerHTML = APPS.map((a) => appIconHtml(a, unread, runningIds.has(a.id))).join('');
+        renderDesktopWindows(stage, { renderAppContent: renderAppInto, onStateChange: () => renderShellContent() });
+        if (getOpenDesktopWindows().length === 0) {
+            stage.innerHTML = `
+                <div class="ll-mac-desktop-empty">
+                    <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
+                    <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')} · 余额 ${escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency))}</div>
+                    <div class="ll-wid-sub">点击下方 Dock 图标可同时打开多个应用窗口</div>
+                </div>
+            `;
+        }
+    } else if (!activeApp) {
+        // iOS 手机主屏 / iPadOS 平板横屏主屏
+        homeBar.style.display = 'none';
+        dock.style.display = 'flex';
+        const dockApps = APPS.filter((a) => a.dock);
+        const gridApps = APPS.filter((a) => !a.dock || mode === 'tablet');
+        dock.innerHTML = dockApps.map((a) => appIconHtml(a, unread, false)).join('');
+        stage.innerHTML = `
+            <div class="ll-homescreen ll-hs-${mode}">
+                <div class="ll-hs-widgets">
+                    <div class="ll-widget-card">
+                        <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
+                        <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
+                        <div class="ll-wid-row"><span>零钱 ${escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency))}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
+                    </div>
+                </div>
+                <div class="ll-hs-grid">${gridApps.map((a) => appIconHtml(a, unread, false)).join('')}</div>
+            </div>
+        `;
+    } else {
+        // iOS / iPadOS 运行单个应用
+        const meta = APPS.find((a) => a.id === activeApp);
+        homeBar.style.display = mode === 'phone' ? 'flex' : 'none';
+        dock.style.display = mode === 'tablet' ? 'flex' : 'none';
+        if (mode === 'tablet') {
+            dock.innerHTML = `<button type="button" class="ll-app-tile" id="ll-ipad-home" title="回到桌面"><span class="ll-app-ico" style="background:linear-gradient(145deg,#334155,#1e293b);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg></span><span class="ll-app-lb">桌面</span></button>${APPS.map((a) => appIconHtml(a, unread, a.id === activeApp)).join('')}`;
+            const homeBtn = dock.querySelector('#ll-ipad-home');
+            if (homeBtn) homeBtn.onclick = () => { activeApp = ''; renderShellContent(); };
+        }
+        stage.innerHTML = `
+            <div class="ll-single-app">
+                <div class="ll-app-topbar">
+                    <button type="button" class="ll-back-home" id="ll-back-home">‹ 桌面</button>
+                    <b>${escapeHtml(meta?.label || '')}</b>
+                    <span style="width:48px;"></span>
+                </div>
+                <div class="ll-single-body" id="ll-single-body"></div>
+            </div>
+        `;
+        stage.querySelector('#ll-back-home').onclick = () => { activeApp = ''; renderShellContent(); };
+        renderAppInto(activeApp, stage.querySelector('#ll-single-body'));
+        restoreScrollPositions(stage, scrollSnap);
+    }
 
+    overlayEl.querySelectorAll('[data-open-app]').forEach((btn) => {
+        btn.onclick = () => openApp(btn.dataset.openApp);
+    });
     updateFabBadge();
 }
 
-export function openLifeLinkShell() {
-    if (overlayEl) { renderShellContent(); return; }
+export function openLifeLinkShell(initialApp = '') {
     syncContactsFromBubbleBridge();
+    if (initialApp) {
+        if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(APPS.find((a) => a.id === initialApp) || APPS[0]);
+        else activeApp = initialApp;
+    }
+    if (overlayEl) { renderShellContent(); return; }
+
     overlayEl = document.createElement('div');
     overlayEl.id = 'll-overlay';
     overlayEl.innerHTML = `
         <div class="ll-shell" role="dialog" aria-label="LifeLink">
-            <div class="ll-statusbar">
-                <div class="ll-sb-left">
-                    <span class="ll-brand">LifeLink</span>
+            <div class="ll-menubar" id="ll-menubar">
+                <div class="ll-mb-left">
+                    <span class="ll-apple-mark">L</span>
+                    <b id="ll-focus-app">主屏幕</b>
                     <span class="ll-clock" id="ll-clock"></span>
                 </div>
-                <div class="ll-sb-right">
-                    <div class="ll-mode-switch" id="ll-mode-switch" title="切换显示形态">
+                <div class="ll-mb-right">
+                    <div class="ll-mode-switch" id="ll-mode-switch" title="切换形态">
                         <button type="button" data-m="phone">手机</button>
                         <button type="button" data-m="tablet">平板</button>
                         <button type="button" data-m="desktop">电脑</button>
                     </div>
+                    <button type="button" class="ll-tbtn" id="ll-t-auto" title="自动日夜">自动</button>
+                    <button type="button" class="ll-tbtn" id="ll-t-man" title="切换浅色/深色">☾</button>
                     <button type="button" class="ll-close" id="ll-close" aria-label="关闭">×</button>
                 </div>
             </div>
-            <div class="ll-body">
-                <nav class="ll-nav" id="ll-nav">
-                    ${APPS.map((a) => `<button type="button" class="ll-nav-btn" data-app="${a.id}"><span class="ll-nav-ico">${a.icon}</span><span class="ll-nav-lb">${a.label}</span><span class="ll-nav-dot"></span></button>`).join('')}
-                </nav>
-                <main class="ll-stage" id="ll-stage"></main>
-            </div>
+            <main class="ll-stage" id="ll-stage"></main>
+            <div class="ll-dock" id="ll-dock"></div>
+            <button type="button" class="ll-home-bar" id="ll-home-bar" title="回到主屏幕"><span></span></button>
+            <div class="ll-shell-rz" id="ll-shell-rz" title="拖动调整大小"></div>
         </div>
     `;
     document.body.appendChild(overlayEl);
 
+    shellDragApi = bindOuterShellDragResize(
+        overlayEl.querySelector('.ll-shell'),
+        overlayEl.querySelector('#ll-menubar'),
+        overlayEl.querySelector('#ll-shell-rz'),
+        isMobileViewport,
+    );
     overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeLifeLinkShell(); });
     overlayEl.querySelector('#ll-close').onclick = closeLifeLinkShell;
-    overlayEl.querySelectorAll('[data-app]').forEach((b) => {
-        b.onclick = () => { activeApp = b.dataset.app; renderShellContent(); };
-    });
+    overlayEl.querySelector('#ll-home-bar').onclick = () => { activeApp = ''; renderShellContent(); };
     overlayEl.querySelectorAll('#ll-mode-switch button').forEach((b) => {
-        b.onclick = () => { getSettings().shellMode = b.dataset.m; saveSettings(); renderShellContent(); };
+        b.onclick = () => {
+            const s = getSettings();
+            s.shellMode = b.dataset.m;
+            s.shellBounds = null;
+            saveSettings();
+            shellDragApi?.applySaved();
+            renderShellContent();
+        };
     });
+    overlayEl.querySelector('#ll-t-auto').onclick = () => {
+        const s = getSettings();
+        s.themeMode = s.themeMode === 'auto' ? (s.themeManual || 'dark') : 'auto';
+        saveSettings(); renderShellContent();
+    };
+    overlayEl.querySelector('#ll-t-man').onclick = () => {
+        const s = getSettings();
+        const next = getEffectiveThemeMode() === 'dark' ? 'light' : 'dark';
+        s.themeMode = next; s.themeManual = next;
+        saveSettings(); renderShellContent();
+    };
+
+    // 大屏进入 macOS 电脑态时，若尚无窗口默认打开微信方便直接上手
+    if (getEffectiveShellMode() === 'desktop' && getOpenDesktopWindows().length === 0) {
+        openOrFocusDesktopWindow(APPS[0]);
+    }
     renderShellContent();
 }
 
@@ -195,41 +335,41 @@ export function mountLifeLinkFab() {
     fabEl.id = 'll-fab';
     fabEl.type = 'button';
     fabEl.title = '打开 LifeLink';
-    fabEl.innerHTML = '<span>📱</span><span class="ll-fab-badge" style="display:none;">0</span>';
+    fabEl.innerHTML = '<span class="ll-fab-glyph">L</span><span class="ll-fab-badge" style="display:none;">0</span>';
     document.body.appendChild(fabEl);
 
-    const pos = getSettings().fabPos || { side: 'right', topPct: 62 };
-    fabEl.style.top = `${Math.max(12, Math.min(84, Number(pos.topPct) || 62))}%`;
-    if (pos.side === 'left') { fabEl.style.left = '18px'; fabEl.style.right = 'auto'; }
-    else { fabEl.style.right = '18px'; fabEl.style.left = 'auto'; }
+    const applyPos = () => {
+        const pos = getSettings().fabPos || { side: 'right', topPct: 62 };
+        fabEl.style.top = `${Math.max(12, Math.min(84, Number(pos.topPct) || 62))}%`;
+        if (pos.side === 'left') { fabEl.style.left = '16px'; fabEl.style.right = 'auto'; }
+        else { fabEl.style.right = '16px'; fabEl.style.left = 'auto'; }
+    };
+    applyPos();
 
-    let dragging = false, moved = false, startY = 0, startX = 0, startTop = 0;
+    let dragging = false, moved = false, sx = 0, sy = 0, startTop = 0;
     fabEl.addEventListener('pointerdown', (e) => {
-        dragging = true; moved = false; startY = e.clientY; startX = e.clientX;
+        dragging = true; moved = false; sx = e.clientX; sy = e.clientY;
         startTop = fabEl.getBoundingClientRect().top;
-        fabEl.setPointerCapture?.(e.pointerId);
     });
-    fabEl.addEventListener('pointermove', (e) => {
+    window.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        if (Math.abs(e.clientY - startY) > 6 || Math.abs(e.clientX - startX) > 6) moved = true;
+        if (Math.abs(e.clientX - sx) > 12 || Math.abs(e.clientY - sy) > 12) moved = true;
         if (!moved) return;
-        const nextTop = Math.max(48, Math.min(window.innerHeight - 64, startTop + (e.clientY - startY)));
-        fabEl.style.top = `${nextTop}px`;
+        fabEl.style.top = `${Math.max(48, Math.min(window.innerHeight - 64, startTop + (e.clientY - sy)))}px`;
     });
-    fabEl.addEventListener('pointerup', (e) => {
+    window.addEventListener('pointerup', (e) => {
         if (!dragging) return;
         dragging = false;
         if (moved) {
             const pct = Math.round((fabEl.getBoundingClientRect().top / Math.max(1, window.innerHeight)) * 100);
             const side = e.clientX < window.innerWidth / 2 ? 'left' : 'right';
             getSettings().fabPos = { side, topPct: Math.max(12, Math.min(84, pct)) };
-            fabEl.style.top = `${getSettings().fabPos.topPct}%`;
-            if (side === 'left') { fabEl.style.left = '18px'; fabEl.style.right = 'auto'; }
-            else { fabEl.style.right = '18px'; fabEl.style.left = 'auto'; }
-            saveSettings();
-        } else {
-            openLifeLinkShell();
+            applyPos(); saveSettings();
         }
+    });
+    fabEl.addEventListener('click', (e) => {
+        if (moved) { e.preventDefault(); return; }
+        openLifeLinkShell();
     });
     updateFabBadge();
 }

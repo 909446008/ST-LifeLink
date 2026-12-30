@@ -22,8 +22,11 @@ export function createDefaultSettings() {
         enabled: true,
         fabVisible: true,
         fabPos: { side: 'right', topPct: 62 },
-        shellMode: 'phone', // phone | tablet | desktop（移动端自动强制 phone）
+        shellMode: 'auto', // auto（大屏默认 desktop / 中屏 tablet / 手机 phone）| phone | tablet | desktop
+        shellBounds: null, // 桌面端记住用户拖拽后的位置与尺寸 { left, top, width, height }
+        panelSkinMode: 'host', // host（跟随酒馆）| builtin（内置皮肤）
         themeMode: 'auto', // auto | dark | light
+        themeManual: 'dark',
         chatBubbleTheme: 'bubbleskin', // native | bubbleskin
         enableNotifications: true,
         autoSyncFromStory: true, // 正楼回复完自动单次轻量扫描回流
