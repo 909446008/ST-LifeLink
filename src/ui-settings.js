@@ -287,7 +287,7 @@ export function renderSettingsApp(root, { rerender, notify }) {
         const imgStat = body.querySelector('#ll-img-stat');
         const refreshImgStat = () => getMediaCacheStats().then((i) => { if (imgStat) imgStat.textContent = `本地配图缓存：${i.count} 张 · ${formatFileSize(i.bytes)}`; });
         refreshImgStat();
-        bindSoftConfirm(body.querySelector('#ll-img-clr'), async () => { await clearAllMediaBlobs(); notify('已清空浏览器本地配图缓存'); refreshImgStat(); });
+        bindSoftConfirm(body.querySelector('#ll-img-clr'), async () => { await clearAllMediaBlobs(); notify('已清空配图缓存'); refreshImgStat(); });
         enhanceCustomSelects(body);
         return;
     }

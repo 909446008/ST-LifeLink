@@ -8,6 +8,7 @@
 import { uid } from './utils.js';
 import { getSettings } from './settings.js';
 import { getBubbleBridge } from './bridge-client.js';
+import { mirrorToCloud, fetchFromCloud, clearCloudMirror, isCloudSyncAvailable } from './cloud-mirror.js';
 
 const DB_NAME = 'ST_LifeLink_Media_v1';
 const STORE_NAME = 'images';
@@ -118,6 +119,7 @@ export async function saveMediaBlob(blob) {
             tx.onerror = () => reject(tx.error);
         });
         pruneOldMediaIfNeeded(db);
+        mirrorToCloud(id, finalBlob).catch(() => {});
         if (typeof URL !== 'undefined' && URL.createObjectURL) {
             urlCache.set(id, URL.createObjectURL(finalBlob));
         }
@@ -135,7 +137,22 @@ export function resolveMediaRef(ref, onReady) {
         const req = tx.objectStore(STORE_NAME).get(id);
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
-    })).then((blob) => {
+    })).then(async (local) => {
+        let blob = local;
+        if (!blob) {
+            blob = await fetchFromCloud(id).catch(() => null);
+            if (blob) {
+                try {
+                    const db = await openDb();
+                    await new Promise((resolve) => {
+                        const tx = db.transaction(STORE_NAME, 'readwrite');
+                        tx.objectStore(STORE_NAME).put(blob, id);
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => resolve();
+                    });
+                } catch { /* ignore */ }
+            }
+        }
         if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
             const u = URL.createObjectURL(blob);
             urlCache.set(id, u);
@@ -164,6 +181,7 @@ export async function getMediaCacheStats() {
 export async function clearAllMediaBlobs() {
     for (const u of urlCache.values()) { try { URL.revokeObjectURL(u); } catch { /* ignore */ } }
     urlCache.clear();
+    const cloudRemoved = isCloudSyncAvailable() ? await clearCloudMirror().catch(() => 0) : 0;
     try {
         const db = await openDb();
         await new Promise((resolve) => {

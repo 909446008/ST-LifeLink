@@ -1,7 +1,10 @@
 /**
  * ST-LifeLink · 浏览器本地 IndexedDB 语音条缓存库（零服务器落盘、零 settings.json 膨胀）
  * 同时缓存用户自己录制的原声与角色 TTS 语音条，支持查看占用体积与一键清空。
+ * v2.6.1：保存时静默镜像到云端 user/files/stll/，本地缺失时自动回源，换设备不丢
  */
+
+import { mirrorToCloud, fetchFromCloud, clearCloudMirror, isCloudSyncAvailable } from './cloud-mirror.js';
 
 import { getSettings } from './settings.js';
 
@@ -79,6 +82,7 @@ export async function saveVoiceBlob(id, blob) {
             tx.onerror = () => reject(tx.error);
         });
         pruneOldVoicesIfNeeded(db);
+        mirrorToCloud(id, blob, 'voice').catch(() => {});
         if (typeof URL !== 'undefined' && URL.createObjectURL) {
             const u = URL.createObjectURL(blob);
             urlCache.set(id, u);
@@ -91,20 +95,35 @@ export async function saveVoiceBlob(id, blob) {
 export async function getVoiceAudioUrl(id) {
     if (!id) return '';
     if (urlCache.has(id)) return urlCache.get(id);
+    let blob = null;
     try {
         const db = await openDb();
-        const blob = await new Promise((resolve) => {
+        blob = await new Promise((resolve) => {
             const tx = db.transaction(STORE_NAME, 'readonly');
             const req = tx.objectStore(STORE_NAME).get(id);
             req.onsuccess = () => resolve(req.result || null);
             req.onerror = () => resolve(null);
         });
-        if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
-            const u = URL.createObjectURL(blob);
-            urlCache.set(id, u);
-            return u;
+    } catch { /* fallthrough */ }
+    if (!blob) {
+        blob = await fetchFromCloud(id).catch(() => null);
+        if (blob) {
+            try {
+                const db = await openDb();
+                await new Promise((resolve) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    tx.objectStore(STORE_NAME).put(blob, id);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                });
+            } catch { /* ignore */ }
         }
-    } catch { /* ignore */ }
+    }
+    if (blob && typeof URL !== 'undefined' && URL.createObjectURL) {
+        const u = URL.createObjectURL(blob);
+        urlCache.set(id, u);
+        return u;
+    }
     return '';
 }
 
@@ -134,6 +153,7 @@ export async function clearAllVoiceBlobs() {
         try { URL.revokeObjectURL(u); } catch { /* ignore */ }
     }
     urlCache.clear();
+    const cloudRemoved = isCloudSyncAvailable() ? await clearCloudMirror().catch(() => 0) : 0;
     try {
         const db = await openDb();
         await new Promise((resolve) => {
