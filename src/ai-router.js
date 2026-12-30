@@ -1,0 +1,137 @@
+/**
+ * ST-LifeLink · 三档模型路由引擎
+ * - unified : 全局一键统一
+ * - split   : 主副分流（文笔主模型负责聊天与社区；轻量快模型负责正文扫描、摘要、估价）
+ * - custom  : 按具体功能单配
+ * 自动复用 ST-BubbleSkin 模型池，也支持独立配置 OpenAI 兼容接口或酒馆静默接口。
+ */
+
+import { getSTContext } from './utils.js';
+import { getSettings, LIFELINK_TASKS } from './settings.js';
+import { getBridgeAiProfiles, callBridgeAi, hasBubbleBridge } from './bridge-client.js';
+
+export function listAvailableModelChoices() {
+    const out = [{ value: 'auto', label: '自动优先（BubbleSkin 默认 / 酒馆当前）' }];
+    const bridgeProfiles = getBridgeAiProfiles();
+    for (const bp of bridgeProfiles) {
+        out.push({
+            value: `bridge:${bp.id}`,
+            label: `[BubbleSkin] ${bp.name}${bp.model ? ` · ${bp.model}` : ''}`,
+        });
+    }
+    const localProfiles = getSettings().localAiProfiles || [];
+    for (const lp of localProfiles) {
+        out.push({
+            value: `local:${lp.id}`,
+            label: `[独立] ${lp.name}${lp.model ? ` · ${lp.model}` : ''}`,
+        });
+    }
+    out.push({ value: 'st_quiet', label: '酒馆当前主聊天接口' });
+    return out;
+}
+
+export function resolveModelRefForTask(taskId) {
+    const s = getSettings();
+    const mode = s.modelRoutingMode || 'split';
+    if (mode === 'unified') return s.unifiedModelRef || 'auto';
+    if (mode === 'custom' && s.taskModelRefs?.[taskId]) return s.taskModelRefs[taskId];
+    const meta = LIFELINK_TASKS.find((t) => t.id === taskId);
+    const tier = meta?.tier || 'lite';
+    return tier === 'main' ? (s.mainModelRef || 'auto') : (s.liteModelRef || 'auto');
+}
+
+function resolveOpenAiUrl(rawUrl) {
+    let u = String(rawUrl || '').trim().replace(/\/+$/, '');
+    u = u.replace(/\/chat\/completions$/i, '').replace(/\/+$/, '');
+    if (!u) return '';
+    return /\/v\d+(?:beta\d*)?$/i.test(u) ? `${u}/chat/completions` : `${u}/v1/chat/completions`;
+}
+
+async function callLocalOpenAi(profile, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens, timeoutMs }) {
+    const url = resolveOpenAiUrl(profile.apiUrl);
+    if (!url || !profile.model) throw new Error(`独立模型「${profile.name}」未配置接口地址或模型名`);
+    const headers = { 'Content-Type': 'application/json' };
+    if (profile.apiKey) headers.Authorization = `Bearer ${profile.apiKey.trim()}`;
+    const userMsg = imageDataUrl
+        ? { role: 'user', content: [{ type: 'text', text: userPrompt }, { type: 'image_url', image_url: { url: imageDataUrl } }] }
+        : { role: 'user', content: userPrompt };
+    const bodyMsgs = Array.isArray(messages) && messages.length > 0
+        ? messages
+        : [...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []), userMsg];
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers,
+            signal: ctl.signal,
+            body: JSON.stringify({ model: profile.model, temperature, max_tokens: maxTokens, messages: bodyMsgs }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        return String(data?.choices?.[0]?.message?.content || '');
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function callStQuiet({ systemPrompt, userPrompt, messages, maxTokens }) {
+    const ctx = getSTContext();
+    if (!ctx || typeof ctx.generateQuietPrompt !== 'function') {
+        throw new Error('当前环境未提供酒馆静默接口，请在设置中绑定 BubbleSkin 或独立模型');
+    }
+    const text = Array.isArray(messages) && messages.length > 0
+        ? messages.map((m) => m.content).join('\n\n')
+        : (systemPrompt ? `${systemPrompt}\n\n${userPrompt}` : userPrompt);
+    const out = await ctx.generateQuietPrompt({
+        quietPrompt: text,
+        quietToLoud: false,
+        skipWIAN: true,
+        responseLength: maxTokens,
+    });
+    return String(out || '');
+}
+
+export async function runLifeLinkAi({
+    task = 'storyScan',
+    systemPrompt = '',
+    userPrompt = '',
+    messages = null,
+    imageDataUrl = '',
+    temperature = 0.7,
+    maxTokens = 700,
+    timeoutMs = 35000,
+}) {
+    const multimodalMsgs = (!messages && imageDataUrl)
+        ? [
+            ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+            { role: 'user', content: [{ type: 'text', text: userPrompt }, { type: 'image_url', image_url: { url: imageDataUrl } }] },
+        ]
+        : messages;
+    const ref = resolveModelRefForTask(task);
+    if (ref.startsWith('bridge:')) {
+        const profileId = ref.slice(7);
+        return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens, timeoutMs, profileId });
+    }
+    if (ref.startsWith('local:')) {
+        const lid = ref.slice(6);
+        const lp = (getSettings().localAiProfiles || []).find((x) => x.id === lid);
+        if (!lp) throw new Error('所选独立模型已被删除，请重新指定');
+        return await callLocalOpenAi(lp, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens, timeoutMs });
+    }
+    if (ref === 'st_quiet') {
+        return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens });
+    }
+    if (hasBubbleBridge()) {
+        const bps = getBridgeAiProfiles();
+        const preferred = bps.find((p) => p.provider === 'custom_openai' && p.model) || bps[0];
+        if (preferred) {
+            return await callBridgeAi({ systemPrompt, userPrompt, messages: multimodalMsgs, temperature, maxTokens, timeoutMs, profileId: preferred.id });
+        }
+    }
+    const firstLocal = (getSettings().localAiProfiles || []).find((p) => p.apiUrl && p.model);
+    if (firstLocal) {
+        return await callLocalOpenAi(firstLocal, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens, timeoutMs });
+    }
+    return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens });
+}

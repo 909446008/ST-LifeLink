@@ -1,0 +1,86 @@
+/**
+ * ST-LifeLink · ST-BubbleSkin 联动客户端
+ * 优雅探测 window.STBubbleSkinBridge：已安装时自动合体共享档案/表情包/气泡皮肤/AI 模型池；
+ * 未安装时静默降级，确保 ST-LifeLink 100% 可独立运行。
+ */
+
+export function getBubbleBridge() {
+    if (typeof window !== 'undefined' && window.STBubbleSkinBridge?.ready) {
+        return window.STBubbleSkinBridge;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.STBubbleSkinBridge?.ready) {
+        return globalThis.STBubbleSkinBridge;
+    }
+    return null;
+}
+
+export function hasBubbleBridge() {
+    return Boolean(getBubbleBridge());
+}
+
+export function getBridgeCharacters() {
+    const b = getBubbleBridge();
+    if (!b) return [];
+    try { return b.listCharacters() || []; } catch { return []; }
+}
+
+export function getBridgeUsers() {
+    const b = getBubbleBridge();
+    if (!b) return [];
+    try { return b.listUsers() || []; } catch { return []; }
+}
+
+export function getBridgeCharacterAvatars(nameOrId, kind = 'character') {
+    const b = getBubbleBridge();
+    if (!b) return { profileId: '', name: String(nameOrId || ''), mainRef: '', moodAvatars: [] };
+    try {
+        return b.getCharacterAvatars(nameOrId, kind) || { profileId: '', name: String(nameOrId || ''), mainRef: '', moodAvatars: [] };
+    } catch {
+        return { profileId: '', name: String(nameOrId || ''), mainRef: '', moodAvatars: [] };
+    }
+}
+
+/**
+ * 解析头像引用（兼容普通 URL 与 ST-BubbleSkin 的 idb:// 本地头像）
+ */
+export function resolveAvatarSrc(ref, onReady) {
+    if (!ref) return '';
+    const b = getBubbleBridge();
+    if (b && typeof b.resolveAvatarUrl === 'function') {
+        try { return b.resolveAvatarUrl(ref, onReady) || ''; } catch { /* ignore */ }
+    }
+    return /^idb:\/\//.test(ref) ? '' : ref;
+}
+
+export function getBridgeBubbleTokens(name, opts = {}) {
+    const b = getBubbleBridge();
+    if (!b || typeof b.resolveBubbleStyleTokens !== 'function') return null;
+    try { return b.resolveBubbleStyleTokens(name, opts); } catch { return null; }
+}
+
+export function pushCharacterInfoToBubbleSkin(name, patch) {
+    const b = getBubbleBridge();
+    if (!b || typeof b.upsertChatCharacterInfo !== 'function') return false;
+    try { return Boolean(b.upsertChatCharacterInfo(name, patch, { source: 'ST-LifeLink' })); } catch { return false; }
+}
+
+export function getBridgeAiProfiles() {
+    const b = getBubbleBridge();
+    if (!b || typeof b.listAiProfiles !== 'function') return [];
+    try { return b.listAiProfiles() || []; } catch { return []; }
+}
+
+export async function callBridgeAi(opts) {
+    const b = getBubbleBridge();
+    if (!b || typeof b.callAi !== 'function') throw new Error('未检测到 ST-BubbleSkin 模型桥接');
+    return await b.callAi(opts);
+}
+
+export function getBridgeThemeMode() {
+    const b = getBubbleBridge();
+    if (b && typeof b.getThemeState === 'function') {
+        try { return b.getThemeState()?.effMode || 'dark'; } catch { /* ignore */ }
+    }
+    if (typeof document !== 'undefined' && document.documentElement.classList.contains('stbs-ui-theme-light')) return 'light';
+    return 'dark';
+}

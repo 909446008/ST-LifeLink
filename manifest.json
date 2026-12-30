@@ -1,0 +1,12 @@
+{
+  "display_name": "ST-LifeLink",
+  "loading_order": 60,
+  "requires": [],
+  "optional": ["ST-BubbleSkin"],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Amanda",
+  "version": "1.0.0",
+  "homePage": "https://github.com/909446008/ST-LifeLink",
+  "auto_update": true
+}

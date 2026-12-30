@@ -1,0 +1,115 @@
+/**
+ * ST-LifeLink · 全局配置中心
+ * - 三档模型路由：unified（一键统一）| split（主副分流）| custom（按功能单配）
+ * - 支持复用 ST-BubbleSkin 模型池（bridge:<id>）、自配 OpenAI 兼容模型（local:<id>）或酒馆当前聊天模型（st_quiet）
+ */
+
+import { getSTContext, deepClone, uid } from './utils.js';
+
+export const SETTINGS_KEY = 'st_lifelink_v1';
+
+export const LIFELINK_TASKS = [
+    { id: 'wechatChat', label: '微信聊天回复', tier: 'main' },
+    { id: 'moments', label: '朋友圈动态与评论', tier: 'main' },
+    { id: 'storyScan', label: '正楼增量回流扫描', tier: 'lite' },
+    { id: 'storyDigest', label: '正楼记忆摘要压缩', tier: 'lite' },
+    { id: 'itemAppraise', label: '背包物品参考估价', tier: 'lite' },
+];
+
+export function createDefaultSettings() {
+    return {
+        enabled: true,
+        fabVisible: true,
+        fabPos: { side: 'right', topPct: 62 },
+        shellMode: 'phone', // phone | tablet | desktop（移动端自动强制 phone）
+        themeMode: 'auto', // auto | dark | light
+        chatBubbleTheme: 'bubbleskin', // native | bubbleskin
+        enableNotifications: true,
+        autoSyncFromStory: true, // 正楼回复完自动单次轻量扫描回流
+        autoInjectToStory: true, // 发正楼前自动把小手机新动态注入隐藏提示词
+        autoSyncToBubbleSkin: true, // 人物记忆自动反向回传给 ST-BubbleSkin
+        promptDepth: 1, // setExtensionPrompt 注入深度
+        defaultCurrency: '¥',
+        // 三档模型路由
+        modelRoutingMode: 'split', // unified | split | custom
+        unifiedModelRef: 'auto', // 'auto' | 'st_quiet' | 'bridge:<id>' | 'local:<id>'
+        mainModelRef: 'auto',
+        liteModelRef: 'auto',
+        taskModelRefs: {}, // taskId -> modelRef
+        localAiProfiles: [], // 独立安装时可自配 OpenAI 兼容端点
+        // MVU / 状态栏同步
+        mvuAutoDetect: true,
+        mvuAllowDirectWrite: false, // 默认安全软回写；开启后仅写用户确认过的绑定路径
+        mvuPathOverrides: {
+            money: '',
+            backpack: '',
+            worldTime: '',
+            affectionRoot: '',
+            statusRoot: '',
+        },
+        // 按会话隔离的存储容器（由 storage.js 维护）
+        chatsByKey: {},
+    };
+}
+
+let fallbackStore = null;
+
+export function getSettings() {
+    const ctx = getSTContext();
+    let root = null;
+    if (ctx && ctx.extensionSettings) {
+        if (!ctx.extensionSettings[SETTINGS_KEY]) {
+            ctx.extensionSettings[SETTINGS_KEY] = createDefaultSettings();
+        }
+        root = ctx.extensionSettings[SETTINGS_KEY];
+    } else {
+        if (!fallbackStore) fallbackStore = createDefaultSettings();
+        root = fallbackStore;
+    }
+    const defs = createDefaultSettings();
+    for (const [k, v] of Object.entries(defs)) {
+        if (root[k] === undefined) root[k] = deepClone(v);
+    }
+    if (!root.mvuPathOverrides || typeof root.mvuPathOverrides !== 'object') {
+        root.mvuPathOverrides = deepClone(defs.mvuPathOverrides);
+    }
+    if (!root.taskModelRefs || typeof root.taskModelRefs !== 'object') root.taskModelRefs = {};
+    if (!Array.isArray(root.localAiProfiles)) root.localAiProfiles = [];
+    if (!root.chatsByKey || typeof root.chatsByKey !== 'object') root.chatsByKey = {};
+    return root;
+}
+
+export function saveSettings() {
+    const ctx = getSTContext();
+    if (ctx && typeof ctx.saveSettingsDebounced === 'function') {
+        try { ctx.saveSettingsDebounced(); } catch { /* ignore */ }
+    }
+}
+
+export function addLocalAiProfile(partial = {}) {
+    const s = getSettings();
+    const item = {
+        id: uid('llai'),
+        name: String(partial.name || `独立模型 ${s.localAiProfiles.length + 1}`).trim(),
+        apiUrl: String(partial.apiUrl || '').trim(),
+        apiKey: String(partial.apiKey || '').trim(),
+        model: String(partial.model || '').trim(),
+    };
+    s.localAiProfiles.push(item);
+    saveSettings();
+    return item;
+}
+
+export function deleteLocalAiProfile(id) {
+    const s = getSettings();
+    s.localAiProfiles = s.localAiProfiles.filter((x) => x.id !== id);
+    saveSettings();
+}
+
+export function exportLifeLinkSettings({ includeSecrets = false } = {}) {
+    const copy = deepClone(getSettings());
+    if (!includeSecrets) {
+        for (const p of (copy.localAiProfiles || [])) p.apiKey = '';
+    }
+    return { schema: 'ST-LifeLink', version: '1.0.0', exportedAt: Date.now(), settings: copy };
+}

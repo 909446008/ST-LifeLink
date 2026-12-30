@@ -1,0 +1,241 @@
+/**
+ * ST-LifeLink · 会话隔离状态仓（按 chatId 严格隔离，换对话即换一台手机）
+ * 涵盖：剧情时钟、多币种钱包流水、背包与估价、通讯录与好友申请、微信聊天与撤回、
+ * 朋友圈、日历、备忘录、跨角色来源追踪表情包、自维护人物记忆本、待同步正楼事件队列
+ */
+
+import { getActiveChatId, normalizeName, uid, getSTContext } from './utils.js';
+import { getSettings, saveSettings } from './settings.js';
+import { getBridgeCharacters } from './bridge-client.js';
+
+const MAX_CHATS = 50;
+
+export function createEmptyChatState() {
+    const s = getSettings();
+    const ctx = getSTContext();
+    const curChar = String(ctx?.name2 || '').trim();
+    const state = {
+        updatedAt: Date.now(),
+        worldTime: { date: '2025-05-01', weekday: '周四', time: '09:30', dayCount: 1 },
+        wallet: {
+            currency: s.defaultCurrency || '¥',
+            balance: 1000,
+            ledger: [], // { id, delta, balanceAfter, reason, peer, time, source }
+        },
+        backpack: [], // { id, name, qty, desc, estimatedPrice, customPrice, source, acquiredAt, status }
+        contacts: [], // { id, name, norm, alias, gender, relation, affection, status('friend'|'pending'|'blocked'|'discovered'), note, avatarRef, moodAvatars, updatedAt }
+        chats: {}, // norm -> [{ id, sender('user'|'npc'|'system'), kind('text'|'sticker'|'transfer'|'recalled'), text, originalText, sticker, amount, transferStatus, time, unread }]
+        moments: [], // { id, author, norm, text, mood, time, likes:[], comments:[{ author, text }] }
+        calendar: [], // { id, date, time, title, note, relatedName, done, source }
+        notes: [], // { id, title, content, isTodo, done, updatedAt, source }
+        stickers: [], // { id, ref, originCharacter, mood, caption, savedAt }
+        memoryBook: {}, // norm -> { name, identity, appearance, outfit, personality, relationship, extra, updatedAt }
+        pendingEvents: [], // { id, type, summary, mvuHint, createdAt, synced }
+        lastScannedFloor: -1,
+    };
+    if (curChar) {
+        state.contacts.push({
+            id: uid('ct'),
+            name: curChar,
+            norm: normalizeName(curChar),
+            alias: '',
+            gender: 'unknown',
+            relation: '当前对话角色',
+            affection: 50,
+            status: 'friend',
+            note: '',
+            avatarRef: '',
+            moodAvatars: {},
+            updatedAt: Date.now(),
+        });
+    }
+    return state;
+}
+
+function pruneOldChats(map) {
+    const keys = Object.keys(map || {});
+    if (keys.length <= MAX_CHATS) return;
+    keys.sort((a, b) => (Number(map[a]?.updatedAt) || 0) - (Number(map[b]?.updatedAt) || 0));
+    for (let i = 0; i < keys.length - MAX_CHATS; i++) delete map[keys[i]];
+}
+
+export function getChatState(chatId = '') {
+    const id = chatId || getActiveChatId();
+    const s = getSettings();
+    if (!s.chatsByKey[id]) {
+        s.chatsByKey[id] = createEmptyChatState();
+        pruneOldChats(s.chatsByKey);
+    }
+    const st = s.chatsByKey[id];
+    st.updatedAt = Date.now();
+    return st;
+}
+
+export function saveChatState() {
+    saveSettings();
+}
+
+export function upsertContact(partial = {}, chatId = '') {
+    const st = getChatState(chatId);
+    const name = String(partial.name || '').trim();
+    const norm = normalizeName(name);
+    if (!norm) return null;
+    let c = st.contacts.find((x) => x.norm === norm);
+    if (!c) {
+        c = {
+            id: uid('ct'),
+            name,
+            norm,
+            alias: '',
+            gender: 'unknown',
+            relation: '',
+            affection: 50,
+            status: partial.status || 'discovered',
+            note: '',
+            avatarRef: '',
+            moodAvatars: {},
+            updatedAt: Date.now(),
+        };
+        st.contacts.push(c);
+    }
+    for (const k of ['name', 'alias', 'gender', 'relation', 'note', 'avatarRef', 'status']) {
+        if (partial[k] !== undefined && partial[k] !== '') c[k] = partial[k];
+    }
+    if (Number.isFinite(Number(partial.affection))) c.affection = Math.max(0, Math.min(100, Number(partial.affection)));
+    if (partial.moodAvatars && typeof partial.moodAvatars === 'object') {
+        c.moodAvatars = { ...(c.moodAvatars || {}), ...partial.moodAvatars };
+    }
+    c.updatedAt = Date.now();
+    saveChatState();
+    return c;
+}
+
+export function syncContactsFromBubbleBridge(chatId = '') {
+    const chars = getBridgeCharacters();
+    let count = 0;
+    for (const ch of chars) {
+        if (!ch?.name || !ch.enabled) continue;
+        const exist = getChatState(chatId).contacts.find((x) => x.norm === normalizeName(ch.name));
+        upsertContact({
+            name: ch.name,
+            gender: ch.gender || undefined,
+            avatarRef: ch.avatarUrl || undefined,
+            moodAvatars: ch.moodAvatars || undefined,
+            note: exist?.note || ch.manualNote || ch.syncedText || undefined,
+            status: exist ? exist.status : 'friend',
+        }, chatId);
+        count++;
+    }
+    return count;
+}
+
+export function appendChatMessage(norm, msg, chatId = '') {
+    const st = getChatState(chatId);
+    const key = normalizeName(norm);
+    if (!key) return null;
+    if (!Array.isArray(st.chats[key])) st.chats[key] = [];
+    const item = {
+        id: uid('msg'),
+        sender: msg.sender || 'user',
+        kind: msg.kind || 'text',
+        text: String(msg.text || ''),
+        originalText: msg.originalText ? String(msg.originalText) : '',
+        sticker: msg.sticker || null,
+        imageThumb: msg.imageThumb || '',
+        file: msg.file || null,
+        amount: Number(msg.amount) || 0,
+        transferStatus: msg.transferStatus || '', // pending | accepted | rejected
+        time: msg.time || st.worldTime.time || '12:00',
+        unread: Boolean(msg.unread),
+    };
+    st.chats[key].push(item);
+    if (st.chats[key].length > 160) st.chats[key] = st.chats[key].slice(-160);
+    saveChatState();
+    return item;
+}
+
+export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chatId = '' } = {}) {
+    const st = getChatState(chatId);
+    const d = Number(delta) || 0;
+    const next = Math.round((Number(st.wallet.balance || 0) + d) * 100) / 100;
+    if (d < 0 && next < 0) return { ok: false, error: '零钱余额不足' };
+    st.wallet.balance = next;
+    st.wallet.ledger.unshift({
+        id: uid('tx'),
+        delta: d,
+        balanceAfter: next,
+        reason: String(reason || (d >= 0 ? '收入' : '支出')),
+        peer,
+        time: `${st.worldTime.date} ${st.worldTime.time}`,
+        source,
+    });
+    if (st.wallet.ledger.length > 120) st.wallet.ledger = st.wallet.ledger.slice(0, 120);
+    saveChatState();
+    return { ok: true, balance: next };
+}
+
+export function upsertBackpackItem(item = {}, chatId = '') {
+    const st = getChatState(chatId);
+    const name = String(item.name || '').trim();
+    if (!name) return null;
+    const norm = normalizeName(name);
+    let found = st.backpack.find((x) => normalizeName(x.name) === norm && x.status !== 'sold');
+    const qtyDelta = Number(item.qtyDelta ?? item.qty ?? 1) || 1;
+    if (found) {
+        found.qty = Math.max(0, (Number(found.qty) || 1) + qtyDelta);
+        if (item.desc) found.desc = item.desc;
+        if (Number.isFinite(Number(item.estimatedPrice)) && Number(item.estimatedPrice) > 0) {
+            found.estimatedPrice = Number(item.estimatedPrice);
+        }
+        if (found.qty === 0) found.status = 'used';
+    } else if (qtyDelta > 0) {
+        found = {
+            id: uid('item'),
+            name,
+            qty: qtyDelta,
+            desc: String(item.desc || ''),
+            estimatedPrice: Math.max(0, Number(item.estimatedPrice) || 0),
+            customPrice: null,
+            source: item.source || 'story',
+            acquiredAt: `${st.worldTime.date} ${st.worldTime.time}`,
+            status: 'owned',
+        };
+        st.backpack.unshift(found);
+    }
+    saveChatState();
+    return found;
+}
+
+export function saveStickerToCollection(sticker = {}, chatId = '') {
+    const st = getChatState(chatId);
+    if (!sticker.ref && !sticker.caption) return null;
+    const exist = st.stickers.find((x) =>
+        x.ref === (sticker.ref || '') &&
+        normalizeName(x.originCharacter) === normalizeName(sticker.originCharacter) &&
+        x.mood === (sticker.mood || ''),
+    );
+    if (exist) return exist;
+    const entry = {
+        id: uid('stk'),
+        ref: String(sticker.ref || ''),
+        originCharacter: String(sticker.originCharacter || '未知'),
+        mood: String(sticker.mood || ''),
+        caption: String(sticker.caption || sticker.mood || '表情'),
+        savedAt: Date.now(),
+    };
+    st.stickers.unshift(entry);
+    if (st.stickers.length > 80) st.stickers = st.stickers.slice(0, 80);
+    saveChatState();
+    return entry;
+}
+
+export function recordPendingStoryEvent(summary, { type = 'general', mvuHint = '', chatId = '' } = {}) {
+    const st = getChatState(chatId);
+    const clean = String(summary || '').trim();
+    if (!clean) return null;
+    const ev = { id: uid('ev'), type, summary: clean, mvuHint: String(mvuHint || '').trim(), createdAt: Date.now(), synced: false };
+    st.pendingEvents.push(ev);
+    if (st.pendingEvents.length > 60) st.pendingEvents = st.pendingEvents.slice(-60);
+    saveChatState();
+    return ev;
+}
