@@ -11,8 +11,26 @@ import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanne
 import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.1.0';
+const ASSET_VERSION = '2.1.1';
 let initialized = false;
+
+function ensureFreshStylesheet() {
+    try {
+        const cssUrl = new URL(`./style.css?v=${ASSET_VERSION}`, import.meta.url).href;
+        const oldLinks = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).filter((el) =>
+            (el.getAttribute('href') || '').includes('ST-LifeLink/style.css'),
+        );
+        const alreadyFresh = oldLinks.some((el) => (el.getAttribute('href') || '').includes(`v=${ASSET_VERSION}`));
+        if (!alreadyFresh) {
+            const fresh = document.createElement('link');
+            fresh.rel = 'stylesheet';
+            fresh.href = cssUrl;
+            fresh.dataset.llFresh = ASSET_VERSION;
+            document.head.appendChild(fresh);
+            oldLinks.forEach((el) => { if (el !== fresh) el.remove(); });
+        }
+    } catch { /* ignore */ }
+}
 
 function mountWandMenuEntry() {
     const inject = () => {
@@ -82,6 +100,7 @@ function bootstrap() {
     if (initialized) return;
     initialized = true;
     try {
+        ensureFreshStylesheet();
         getSettings();
         mountLifeLinkFab();
         mountWandMenuEntry();

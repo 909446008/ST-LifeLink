@@ -27,5 +27,5 @@ const PATHS = {
 
 export function svgIcon(name, size = 15, extraClass = '') {
     const body = PATHS[name] || PATHS.sparkle;
-    return `<svg class="ll-svg ${extraClass}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    return `<svg class="ll-svg ${extraClass}" width="${size}" height="${size}" style="width:${size}px;height:${size}px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }

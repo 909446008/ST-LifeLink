@@ -1,8 +1,5 @@
 /**
- * ST-LifeLink · 主题与酒馆皮肤联动引擎（与 ST-BubbleSkin 视觉基因完全统一）
- * - panelSkinMode = 'host'：优先继承 ST-BubbleSkin 采样的酒馆皮肤变量与壁纸；独立运行时自采样宿主样式
- * - panelSkinMode = 'builtin'：使用内置 Apple 深空灰 / 浅雪白磨砂玻璃皮肤
- * - themeMode = 'auto' | 'dark' | 'light'：与顶部日夜/自动开关实时联动
+ * ST-LifeLink · 主题与酒馆皮肤联动引擎（保证手动日夜 100% 生效，不被宿主皮肤压死）
  */
 
 import { getSettings } from './settings.js';
@@ -28,9 +25,11 @@ export function getEffectiveThemeMode() {
 export function applyLifeLinkTheme(overlayEl, fabEl) {
     if (typeof document === 'undefined') return;
     const s = getSettings();
+    const hostMode = detectHostDarkLight();
     const effMode = getEffectiveThemeMode();
     const isLight = effMode === 'light';
-    const useHost = (s.panelSkinMode || 'host') !== 'builtin';
+    // 仅当选择「跟随酒馆」且当前明暗极性与宿主一致时继承宿主面板变量；手动切换反极性时切至清晰明/暗皮肤确保立竿见影
+    const useHost = (s.panelSkinMode || 'host') !== 'builtin' && effMode === hostMode;
 
     const targets = [overlayEl, fabEl, document.getElementById('ll-banner')].filter(Boolean);
     targets.forEach((el) => {
@@ -45,7 +44,6 @@ export function applyLifeLinkTheme(overlayEl, fabEl) {
     shell.style.removeProperty('--ll-wall-img');
     if (!useHost) return;
 
-    // 同步宿主壁纸（供 iOS / iPadOS / macOS 桌面背景自然融入当前酒馆主题）
     const b = getBubbleBridge();
     const surf = b?.getThemeState?.()?.hostSurface || null;
     if (surf?.wallImage) {

@@ -211,8 +211,8 @@ export function renderSettingsApp(root, { rerender, notify }) {
                 <button type="button" class="${s.ttsMode === 'browser' ? 'active' : ''}" data-tm="browser">浏览器内置</button>
             </div>
             ${s.ttsMode === 'independent' ? `
-                <div style="display:flex; gap:5px; flex-wrap:wrap;"><button type="button" class="ll-btn-xs ll-tts-pre" data-u="/_edgetts/v1/audio/speech">云酒馆同源</button><button type="button" class="ll-btn-xs ll-tts-pre" data-u="https://tts.apizy.icu/v1/audio/speech">私有域名 (APK推荐)</button></div>
-                <div class="ll-field"><span>TTS 接口地址</span><input class="ll-input" id="ll-s-ttsurl" value="${escapeHtml(s.ttsApiUrl || '')}" /></div>
+                <div style="display:flex; gap:5px; flex-wrap:wrap;"><button type="button" class="ll-btn-xs ll-tts-pre" data-u="/_edgetts/v1/audio/speech">同源代理</button><button type="button" class="ll-btn-xs ll-tts-pre" data-u="https://api.openai.com/v1/audio/speech">OpenAI 标准</button></div>
+                <div class="ll-field"><span>TTS 接口地址</span><input class="ll-input" id="ll-s-ttsurl" placeholder="https://your-tts.example.com/v1/audio/speech" value="${escapeHtml(s.ttsApiUrl || '')}" /></div>
                 <div class="ll-field"><span>API Key（跨站/APK 必填）</span><input class="ll-input" type="password" id="ll-s-ttskey" value="${escapeHtml(s.ttsApiKey || '')}" /></div>
             ` : ''}
             <div class="ll-status-line" id="ll-tts-status"></div>
@@ -225,8 +225,8 @@ export function renderSettingsApp(root, { rerender, notify }) {
                 <button type="button" class="${s.sttEngine === 'whisper' ? 'active' : ''}" data-se="whisper">Whisper</button>
             </div>
             ${s.sttEngine !== 'browser' ? `
-                <div style="display:flex; gap:5px; flex-wrap:wrap;"><button type="button" class="ll-btn-xs ll-stt-pre" data-u="/_whisper/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">云酒馆同源</button><button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://whisper.apizy.icu/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">私有域名</button><button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://api.groq.com/openai/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">Groq</button><button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://api.siliconflow.cn/v1/audio/transcriptions" data-m="FunAudioLLM/SenseVoiceSmall">硅基流动</button></div>
-                <div class="ll-field"><span>Whisper 地址</span><input class="ll-input" id="ll-s-stturl" value="${escapeHtml(s.sttApiUrl || '')}" /></div>
+                <div style="display:flex; gap:5px; flex-wrap:wrap;"><button type="button" class="ll-btn-xs ll-stt-pre" data-u="/_whisper/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">同源代理</button><button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://api.groq.com/openai/v1/audio/transcriptions" data-m="whisper-large-v3-turbo">Groq</button><button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://api.siliconflow.cn/v1/audio/transcriptions" data-m="FunAudioLLM/SenseVoiceSmall">硅基流动</button><button type="button" class="ll-btn-xs ll-stt-pre" data-u="https://api.openai.com/v1/audio/transcriptions" data-m="whisper-1">OpenAI</button></div>
+                <div class="ll-field"><span>Whisper 地址</span><input class="ll-input" id="ll-s-stturl" placeholder="https://your-whisper.example.com/v1/audio/transcriptions" value="${escapeHtml(s.sttApiUrl || '')}" /></div>
                 <div class="ll-field"><span>模型与密钥</span><div style="display:flex; gap:6px;"><input class="ll-input" id="ll-s-sttmod" value="${escapeHtml(s.sttModel || '')}" /><input class="ll-input" type="password" id="ll-s-sttkey" placeholder="API Key" value="${escapeHtml(s.sttApiKey || '')}" /></div></div>
             ` : ''}
             <div style="display:flex; justify-content:space-between; align-items:center;"><small class="ll-muted" id="ll-s-audstat">统计中…</small><button type="button" class="ll-btn-xs ll-btn-danger" id="ll-s-audclr">清空语音缓存</button></div>

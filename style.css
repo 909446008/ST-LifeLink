@@ -22,6 +22,38 @@
     box-sizing: border-box;
 }
 #ll-overlay *, #ll-fab *, #ll-banner * { box-sizing: border-box; }
+/* 高优先级样式免疫墙：彻底屏蔽酒馆全局 button / svg / input 样式污染 */
+#ll-overlay button, #ll-fab, .ll-dlg-mask button {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    min-width: 0;
+    min-height: 0;
+    width: auto;
+    height: auto;
+    line-height: 1.25;
+    font-family: inherit;
+    box-shadow: none;
+    text-shadow: none;
+    outline: none;
+}
+#ll-overlay svg, .ll-dlg-mask svg {
+    flex: 0 0 auto;
+    display: inline-block;
+    max-width: none;
+    max-height: none;
+}
+#ll-overlay input[type="checkbox"] {
+    appearance: auto;
+    -webkit-appearance: checkbox;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+}
 
 #ll-overlay.is-light, #ll-fab.is-light, #ll-banner.is-light {
     --ll-bg: rgba(246, 247, 251, 0.94);
@@ -131,39 +163,39 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-mode-tablet .ll-shell { width: min(920px, 94vw); height: min(670px, 90dvh); border-radius: 26px; }
 .ll-mode-desktop .ll-shell { width: min(1180px, 95vw); height: min(760px, 91dvh); border-radius: 16px; }
 
-/* 顶部系统菜单栏（可拖动整个外壳） */
-.ll-menubar {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 7px 14px; flex: 0 0 auto; cursor: grab; user-select: none;
+#ll-overlay .ll-menubar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
+    padding: 7px 14px; flex: 0 0 auto; cursor: grab; user-select: none; min-height: 38px;
     background: var(--ll-panel); border-bottom: 1px solid var(--ll-border-soft);
     backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
 }
-.ll-menubar:active { cursor: grabbing; }
-.ll-mb-left, .ll-mb-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ll-apple-mark {
+#ll-overlay .ll-menubar:active { cursor: grabbing; }
+#ll-overlay .ll-mb-left, #ll-overlay .ll-mb-right { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: nowrap; }
+#ll-overlay .ll-apple-mark {
     width: 20px; height: 20px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
     background: linear-gradient(135deg, var(--ll-acc), #8b5cf6); color: #fff; font-size: 11px; font-weight: 800; flex: 0 0 auto;
 }
 #ll-focus-app { font-size: 12.5px; font-weight: 700; white-space: nowrap; }
-.ll-clock { font-size: 11.5px; color: var(--ll-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ll-mode-switch {
-    display: inline-flex; background: var(--ll-sub); border: 1px solid var(--ll-border-soft);
-    border-radius: 8px; padding: 2px; gap: 2px;
+#ll-overlay .ll-clock { font-size: 11.5px; color: var(--ll-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ll-overlay .ll-mode-switch {
+    display: inline-flex; align-items: center; background: var(--ll-sub); border: 1px solid var(--ll-border-soft);
+    border-radius: 8px; padding: 2px; gap: 2px; flex: 0 0 auto;
 }
-.ll-mode-switch button, .ll-tbtn {
-    border: none; background: transparent; color: var(--ll-muted);
-    font-size: 11.5px; padding: 3px 8px; border-radius: 6px; cursor: pointer;
+#ll-overlay .ll-mode-switch button, #ll-overlay .ll-tbtn {
+    border: none; background: transparent; color: var(--ll-muted); white-space: nowrap;
+    font-size: 11.5px; padding: 4px 8px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
 }
-.ll-tbtn { border: 1px solid var(--ll-border-soft); background: var(--ll-sub); padding: 3px 7px; }
-.ll-mode-switch button.active, .ll-tbtn.active { background: var(--ll-acc-soft); color: var(--ll-acc); font-weight: 700; }
-.ll-close {
-    border: none; background: var(--ll-sub); color: var(--ll-fg);
+#ll-overlay .ll-tbtn { border: 1px solid var(--ll-border-soft); background: var(--ll-sub); padding: 4px 7px; height: 25px; }
+#ll-overlay .ll-mode-switch button.active, #ll-overlay .ll-tbtn.active { background: var(--ll-acc-soft); color: var(--ll-acc); font-weight: 700; }
+#ll-overlay .ll-close {
+    border: none; background: var(--ll-sub); color: var(--ll-fg); flex: 0 0 auto;
     width: 25px; height: 25px; border-radius: 8px; font-size: 15px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
 }
-.ll-shell-rz {
-    position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; z-index: 40; cursor: nwse-resize;
+#ll-overlay .ll-shell-rz {
+    position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; z-index: 40; cursor: nwse-resize;
     background: linear-gradient(135deg, transparent 50%, var(--ll-muted) 50%, transparent 62%, var(--ll-muted) 62%, transparent 74%);
-    opacity: 0.45;
+    opacity: 0.65;
 }
 
 /* 主舞台、主屏幕桌面、悬浮磨砂 Dock 与 iOS Home 横条 */
@@ -192,45 +224,71 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 }
 .ll-hs-tablet .ll-hs-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px 14px; }
 
-.ll-app-tile {
+#ll-overlay .ll-app-tile {
     position: relative; border: none; background: transparent; color: var(--ll-fg);
-    display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 2px; cursor: pointer;
-    transition: transform 0.14s ease;
+    display: inline-flex; flex-direction: column; align-items: center; gap: 5px; padding: 3px 4px; cursor: pointer;
+    transition: transform 0.14s ease; flex: 0 0 auto;
 }
-.ll-app-tile:hover { transform: translateY(-2px) scale(1.04); }
-.ll-app-tile:active { transform: scale(0.95); }
-.ll-app-ico {
-    position: relative; width: 54px; height: 54px; border-radius: 14px; color: #fff;
-    display: inline-flex; align-items: center; justify-content: center;
+#ll-overlay .ll-app-tile:hover { transform: translateY(-2px) scale(1.05); }
+#ll-overlay .ll-app-tile:active { transform: scale(0.95); }
+#ll-overlay .ll-app-ico {
+    position: relative; width: 52px; height: 52px; border-radius: 14px; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
     box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
-.ll-app-ico svg { width: 26px; height: 26px; }
-.ll-app-lb { font-size: 11px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); white-space: nowrap; }
+#ll-overlay .ll-app-ico svg { width: 24px; height: 24px; }
+#ll-overlay .ll-app-lb { font-size: 11px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); white-space: nowrap; }
 #ll-overlay.is-light .ll-app-lb { text-shadow: none; }
-.ll-ico-badge {
+#ll-overlay .ll-ico-badge {
     position: absolute; top: -5px; right: -5px; font-style: normal; min-width: 18px; height: 18px; padding: 0 5px;
     border-radius: 999px; background: #ef4444; color: #fff; font-size: 10px; font-weight: 700;
     display: inline-flex; align-items: center; justify-content: center;
 }
-.ll-run-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--ll-fg); opacity: 0.85; }
+#ll-overlay .ll-run-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--ll-fg); opacity: 0.85; }
 
 /* 悬浮毛玻璃 Dock（iOS / iPadOS / macOS 共享精致胶囊底座） */
-.ll-dock {
+#ll-overlay .ll-dock {
     display: flex; align-items: center; justify-content: center; gap: 10px;
     margin: 6px auto max(10px, env(safe-area-inset-bottom, 0px)); padding: 7px 14px;
     border-radius: 22px; background: var(--ll-panel); border: 1px solid var(--ll-border);
     backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32); max-width: calc(100% - 20px); overflow-x: auto; flex: 0 0 auto;
 }
-.ll-dock .ll-app-ico { width: 44px; height: 44px; border-radius: 12px; }
-.ll-dock .ll-app-ico svg { width: 22px; height: 22px; }
-.ll-mode-desktop .ll-dock .ll-app-lb, .ll-mode-phone .ll-dock .ll-app-lb { display: none; }
+#ll-overlay .ll-dock .ll-app-ico { width: 42px; height: 42px; border-radius: 11px; }
+#ll-overlay .ll-dock .ll-app-ico svg { width: 20px; height: 20px; }
+#ll-overlay.ll-mode-desktop .ll-dock .ll-app-lb, #ll-overlay.ll-mode-phone .ll-dock .ll-app-lb { display: none; }
+
+/* macOS 多窗口交通灯与缩放柄 */
+#ll-overlay .ll-tl { width: 12px; height: 12px; border-radius: 50%; border: none; padding: 0; cursor: pointer; flex: 0 0 auto; }
+#ll-overlay .ll-tl-red { background: #ff5f57; }
+#ll-overlay .ll-tl-yel { background: #febc2e; }
+#ll-overlay .ll-tl-grn { background: #28c840; }
+#ll-overlay .ll-mac-rz {
+    position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; z-index: 5;
+    background: linear-gradient(135deg, transparent 52%, var(--ll-muted) 52%, transparent 66%, var(--ll-muted) 66%, transparent 78%); opacity: 0.65;
+}
 
 /* iOS 底部 Home 返回条 */
-.ll-home-bar {
+#ll-overlay .ll-home-bar {
     display: flex; align-items: center; justify-content: center; width: 100%; flex: 0 0 auto;
     border: none; background: var(--ll-panel); padding: 8px 0 max(9px, env(safe-area-inset-bottom, 0px)); cursor: pointer;
 }
+#ll-overlay .ll-back-home { border: none; background: transparent; color: var(--ll-acc); font-size: 13px; font-weight: 600; cursor: pointer; padding: 2px 4px; }
+#ll-overlay .ll-icon-act { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; flex: 0 0 auto; }
+#ll-overlay .ll-cal-cell {
+    position: relative; border: none; background: transparent; color: var(--ll-fg);
+    height: 32px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+#ll-overlay .ll-cal-cell.is-today { background: var(--ll-acc); color: #fff; font-weight: 700; }
+#ll-overlay .ll-cal-cell.is-picked:not(.is-today) { background: var(--ll-acc-soft); color: var(--ll-acc); font-weight: 700; }
+#ll-overlay .ll-dy-act {
+    border: none; background: rgba(0, 0, 0, 0.36); color: #fff; backdrop-filter: blur(8px);
+    width: 44px; height: 44px; border-radius: 50%; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 1px; font-size: 10px; cursor: pointer;
+}
+#ll-overlay .ll-dy-act.is-liked { color: #f43f5e; }
+#ll-overlay .ll-dy-act.is-on { background: var(--ll-acc); }
 .ll-home-bar span { width: 124px; height: 4.5px; border-radius: 999px; background: var(--ll-muted); opacity: 0.55; }
 
 /* iOS / iPadOS 单应用容器 */
@@ -246,6 +304,7 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-mac-desktop-empty { margin: auto; text-align: center; padding: 20px; }
 .ll-mac-win {
     position: absolute; display: flex; flex-direction: column; overflow: hidden;
+    max-width: calc(100% - 12px); max-height: calc(100% - 12px);
     border-radius: 14px; background: var(--ll-bg); border: 1px solid var(--ll-border);
     backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
     box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
@@ -274,11 +333,11 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
     display: flex; gap: 4px; padding: 8px 10px; background: var(--ll-panel);
     border-bottom: 1px solid var(--ll-border-soft); overflow-x: auto; flex: 0 0 auto;
 }
-.ll-set-nav button {
+#ll-overlay .ll-set-nav button {
     border: none; background: transparent; color: var(--ll-muted); padding: 5px 11px;
     border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
 }
-.ll-set-nav button.active { background: var(--ll-acc-soft); color: var(--ll-acc); }
+#ll-overlay .ll-set-nav button.active { background: var(--ll-acc-soft); color: var(--ll-acc); }
 .ll-status-line { font-size: 12px; min-height: 16px; color: var(--ll-muted); }
 .ll-status-line.is-ok { color: #22c55e; }
 .ll-status-line.is-err { color: #ef4444; }
@@ -305,14 +364,17 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-row-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ll-row-acts { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 
-.ll-btn-xs, .ll-btn-pri, .ll-icon-act {
+#ll-overlay .ll-btn-xs, #ll-overlay .ll-btn-pri, #ll-overlay .ll-icon-act,
+.ll-dlg-mask .ll-btn-xs, .ll-dlg-mask .ll-btn-pri {
     border: 1px solid var(--ll-border); background: var(--ll-sub); color: var(--ll-fg);
     border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap;
+    min-height: 0; height: auto; line-height: 1.3;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
-.ll-btn-pri { background: var(--ll-acc); border-color: transparent; color: #fff; font-weight: 600; }
-.ll-btn-danger { color: #f87171; border-color: rgba(248, 113, 113, 0.35); background: rgba(239, 68, 68, 0.10); }
-.ll-btn-danger.is-armed { background: #ef4444; color: #fff; border-color: #ef4444; }
-.ll-link-btn { border: none; background: transparent; color: var(--ll-acc); font-size: 11.5px; padding: 0; cursor: pointer; text-decoration: underline; }
+#ll-overlay .ll-btn-pri, .ll-dlg-mask .ll-btn-pri { background: var(--ll-acc); border-color: transparent; color: #fff; font-weight: 600; }
+#ll-overlay .ll-btn-danger, .ll-dlg-mask .ll-btn-danger { color: #f87171; border-color: rgba(248, 113, 113, 0.35); background: rgba(239, 68, 68, 0.10); }
+#ll-overlay .ll-btn-danger.is-armed { background: #ef4444; color: #fff; border-color: #ef4444; }
+#ll-overlay .ll-link-btn { border: none; background: transparent; color: var(--ll-acc); font-size: 11.5px; padding: 0; cursor: pointer; text-decoration: underline; }
 .ll-input, .ll-select {
     width: 100%; padding: 7px 10px; border-radius: 9px;
     border: 1px solid var(--ll-border); background: var(--ll-sub); color: var(--ll-fg); font-size: 13px; outline: none;
@@ -324,9 +386,9 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-empty-sm { padding: 14px 10px; font-size: 12px; }
 .ll-muted { color: var(--ll-muted); font-size: 11.5px; }
 .ll-chk { display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
-.ll-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--ll-sub); padding: 3px; border-radius: 9px; }
-.ll-seg button { border: none; background: transparent; color: var(--ll-muted); padding: 5px; border-radius: 7px; font-size: 12px; cursor: pointer; }
-.ll-seg button.active { background: var(--ll-panel); color: var(--ll-fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.16); }
+#ll-overlay .ll-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--ll-sub); padding: 3px; border-radius: 9px; }
+#ll-overlay .ll-seg button { border: none; background: transparent; color: var(--ll-muted); padding: 6px 5px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+#ll-overlay .ll-seg button.active { background: var(--ll-panel); color: var(--ll-fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.16); }
 .ll-form-grid { display: flex; flex-direction: column; gap: 8px; }
 .ll-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ll-muted); }
 .ll-mem-preview { font-size: 11.5px; color: var(--ll-muted); padding-top: 6px; border-top: 1px solid var(--ll-border-soft); line-height: 1.5; }
@@ -340,19 +402,19 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 }
 .ll-av-sm { width: 32px; height: 32px; border-radius: 8px; font-size: 12.5px; }
 .ll-wc-wrap { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.ll-wc-side { width: 210px; flex: 0 0 auto; display: flex; flex-direction: column; border-right: 1px solid var(--ll-border-soft); background: var(--ll-panel); }
+.ll-wc-side { width: clamp(132px, 32%, 195px); flex: 0 0 auto; display: flex; flex-direction: column; border-right: 1px solid var(--ll-border-soft); background: var(--ll-panel); }
 .ll-mode-phone .ll-wc-wrap { flex-direction: column; }
 .ll-mode-phone .ll-wc-side { width: 100%; border-right: none; border-bottom: 1px solid var(--ll-border-soft); max-height: 112px; }
 .ll-mode-phone .ll-wc-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 6px 8px; }
 .ll-mode-phone .ll-wc-peer { flex: 0 0 auto; width: 142px; }
 
 .ll-sub-tabs { display: flex; align-items: center; gap: 4px; padding: 7px 8px; border-bottom: 1px solid var(--ll-border-soft); }
-.ll-stab { border: none; background: transparent; color: var(--ll-muted); padding: 4px 9px; border-radius: 7px; font-size: 12px; cursor: pointer; }
-.ll-stab.active { background: var(--ll-acc-soft); color: var(--ll-acc); font-weight: 700; }
-.ll-stab-mini { margin-left: auto; border: 1px solid var(--ll-border); background: var(--ll-sub); color: var(--ll-muted); font-size: 10.5px; padding: 3px 7px; border-radius: 999px; cursor: pointer; }
-.ll-wc-list { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 6px; }
-.ll-wc-peer { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; color: var(--ll-fg); padding: 7px 8px; border-radius: 10px; cursor: pointer; }
-.ll-wc-peer.active { background: var(--ll-sub); border-color: var(--ll-border-soft); }
+#ll-overlay .ll-stab { border: none; background: transparent; color: var(--ll-muted); padding: 4px 9px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+#ll-overlay .ll-stab.active { background: var(--ll-acc-soft); color: var(--ll-acc); font-weight: 700; }
+#ll-overlay .ll-stab-mini { margin-left: auto; border: 1px solid var(--ll-border); background: var(--ll-sub); color: var(--ll-muted); font-size: 10.5px; padding: 3px 7px; border-radius: 999px; cursor: pointer; }
+#ll-overlay .ll-wc-list { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 6px; }
+#ll-overlay .ll-wc-peer { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; color: var(--ll-fg); padding: 7px 8px; border-radius: 10px; cursor: pointer; }
+#ll-overlay .ll-wc-peer.active { background: var(--ll-sub); border-color: var(--ll-border-soft); }
 .ll-wc-pmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ll-wc-pname { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ll-wc-plast { font-size: 11px; color: var(--ll-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -315,6 +315,12 @@ export function openLifeLinkShell(initialApp = '') {
             s.shellBounds = null;
             saveSettings();
             shellDragApi?.applySaved();
+            if (b.dataset.m === 'desktop' && getOpenDesktopWindows().length === 0) {
+                const stRect = overlayEl.querySelector('#ll-stage')?.getBoundingClientRect() || { width: 1120, height: 640 };
+                openOrFocusDesktopWindow(APPS[0], stRect);
+                openOrFocusDesktopWindow(APPS[2], stRect);
+                tileDesktopWindows(stRect);
+            }
             renderShellContent();
         };
     });
@@ -335,11 +341,16 @@ export function openLifeLinkShell(initialApp = '') {
         renderShellContent();
     };
 
-    // 大屏进入 macOS 电脑态时，若尚无窗口默认打开微信方便直接上手
-    if (getEffectiveShellMode() === 'desktop' && getOpenDesktopWindows().length === 0) {
-        openOrFocusDesktopWindow(APPS[0]);
-    }
+    // 先完成首次布局渲染以获取精确的 stage 可用宽高，再将默认双窗口严丝合缝平铺铺满整屏
     renderShellContent();
+    if (getEffectiveShellMode() === 'desktop' && getOpenDesktopWindows().length === 0) {
+        const stage = overlayEl.querySelector('#ll-stage');
+        const rect = { width: stage?.clientWidth || 1120, height: stage?.clientHeight || 560 };
+        openOrFocusDesktopWindow(APPS[0], rect);
+        openOrFocusDesktopWindow(APPS[2], rect);
+        tileDesktopWindows(rect);
+        renderShellContent();
+    }
 }
 
 export function mountLifeLinkFab() {
