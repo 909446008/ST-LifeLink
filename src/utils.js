@@ -80,7 +80,16 @@ function sanitizeJsonText(str) {
         const ch = str[i];
         if (inStr) {
             if (esc) { out += ch; esc = false; continue; }
-            if (ch === '\\') { out += ch; esc = true; continue; }
+            if (ch === '\\') {
+                const next = str[i + 1];
+                const isValidEsc = next && (
+                    '"\\/bfnrt'.includes(next)
+                    || (next === 'u' && /^[0-9a-fA-F]{4}/.test(str.slice(i + 2, i + 6)))
+                );
+                if (isValidEsc) { out += ch; esc = true; }
+                else { out += '\\\\'; }
+                continue;
+            }
             if (ch === '"') { inStr = false; out += ch; continue; }
             if (ch === '\n') { out += '\\n'; continue; }
             if (ch === '\r') { out += '\\r'; continue; }
