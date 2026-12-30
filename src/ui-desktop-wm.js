@@ -7,6 +7,17 @@ import { getSettings, saveSettings } from './settings.js';
 import { registerSessionResetHook } from './storage.js';
 
 let zSeed = 20;
+const WIN_MIN_W = 340;
+const WIN_MIN_H = 300;
+/**
+ * 窗口尺寸档位：regular 双栏完整 / compact 侧栏收缩为图标导航 / mini 单栏两级页（同手机）
+ */
+export function getWindowSizeTier(w) {
+    const n = Number(w) || 0;
+    if (n < 440) return 'mini';
+    if (n < 580) return 'compact';
+    return 'regular';
+}
 const windows = []; // { id, appId, title, x, y, w, h, z, minimized, maximized }
 registerSessionResetHook(() => { windows.length = 0; });
 
@@ -103,6 +114,7 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
         const el = document.createElement('section');
         el.className = `ll-mac-win ${win.maximized ? 'is-max' : ''}`;
         el.dataset.winApp = win.appId;
+        el.dataset.size = getWindowSizeTier(win.maximized ? (stageEl.clientWidth || 960) - 16 : win.w);
         el.style.zIndex = String(win.z);
         if (!win.maximized) {
             el.style.left = `${win.x}px`;
@@ -162,13 +174,20 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
             if (win.maximized) return;
             e.stopPropagation();
             const sx = e.clientX, sy = e.clientY, ow = win.w, oh = win.h;
+            const startTier = getWindowSizeTier(ow);
             const move = (ev) => {
-                win.w = Math.max(320, Math.min(stageEl.clientWidth - win.x, ow + (ev.clientX - sx)));
-                win.h = Math.max(280, Math.min(stageEl.clientHeight - win.y, oh + (ev.clientY - sy)));
+                win.w = Math.max(WIN_MIN_W, Math.min(stageEl.clientWidth - win.x, ow + (ev.clientX - sx)));
+                win.h = Math.max(WIN_MIN_H, Math.min(stageEl.clientHeight - win.y, oh + (ev.clientY - sy)));
                 el.style.width = `${win.w}px`;
                 el.style.height = `${win.h}px`;
+                el.dataset.size = getWindowSizeTier(win.w);
             };
-            const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+            const up = () => {
+                window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+                // 跨入/跨出单栏档时需要重建应用结构（列表与详情两级页），其余档位纯 CSS 实时切换
+                const endTier = getWindowSizeTier(win.w);
+                if ((startTier === 'mini') !== (endTier === 'mini')) onStateChange();
+            };
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);
         });

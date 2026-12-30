@@ -900,3 +900,101 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
     background: linear-gradient(135deg, transparent 52%, var(--ll-muted) 52%, transparent 66%, var(--ll-muted) 66%, transparent 78%);
     opacity: 0.6;
 }
+
+/* v2.3.0 macOS 窗口三档自适应：regular 双栏 / compact 图标侧栏 / mini 单栏两级页 */
+#ll-overlay .ll-stab, #ll-overlay .ll-stab-mini { white-space: nowrap; flex: 0 0 auto; }
+.ll-chat-composer .ll-input { flex: 1 1 auto; min-width: 72px; width: auto; }
+.ll-mac-wtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-pane-head > div { min-width: 0; }
+
+.ll-mac-win[data-size="compact"] .ll-wc-side { width: 66px; }
+.ll-mac-win[data-size="compact"] .ll-wc-pmeta { display: none; }
+.ll-mac-win[data-size="compact"] .ll-wc-side .ll-sub-tabs {
+    flex-direction: column; align-items: stretch; gap: 3px; padding: 7px 5px;
+}
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-side .ll-stab { padding: 5px 0; font-size: 11.5px; text-align: center; }
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-side .ll-stab-mini { margin-left: 0; font-size: 10px; padding: 3px 0; text-align: center; }
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-list { padding: 6px 5px; align-items: center; }
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-peer { justify-content: center; padding: 5px; width: auto; position: relative; }
+.ll-mac-win[data-size="compact"] .ll-wc-peer .ll-badge { position: absolute; top: 0; right: 0; transform: scale(0.86); }
+
+.ll-mac-win:not([data-size="regular"]) .ll-chat-composer { gap: 4px; padding: 7px 8px; }
+#ll-overlay .ll-mac-win:not([data-size="regular"]) .ll-chat-composer .ll-icon-act { width: 28px; height: 28px; }
+#ll-overlay .ll-mac-win:not([data-size="regular"]) .ll-chat-composer .ll-btn-pri { padding: 5px 9px; }
+.ll-mac-win:not([data-size="regular"]) .ll-chat-head { padding: 7px 10px; gap: 6px; }
+.ll-mac-win:not([data-size="regular"]) .ll-pane { padding: 10px; }
+.ll-mac-win:not([data-size="regular"]) .ll-pane-head { flex-wrap: wrap; row-gap: 6px; }
+.ll-mac-win[data-size="mini"] .ll-mac-titlebar { padding: 7px 10px; }
+.ll-mac-win[data-size="mini"] .ll-mac-wtitle { font-size: 12px; }
+.ll-mac-win[data-size="mini"] .ll-msg-row { max-width: 94%; }
+.ll-mac-win[data-size="mini"] .ll-wallet-hero { flex-direction: column; align-items: stretch; }
+.ll-mac-win[data-size="mini"] .ll-plus-drawer { grid-template-columns: repeat(3, 1fr); }
+
+/* 日历 v2：月份切换、多选排程、日详情 */
+.ll-cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.ll-cal-nav b { font-size: 13px; }
+#ll-overlay .ll-cal-navbtn {
+    border: 1px solid var(--ll-border-soft); background: var(--ll-sub); color: var(--ll-fg);
+    width: 26px; height: 26px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+#ll-overlay .ll-cal-cell { height: 40px; gap: 2px; }
+#ll-overlay .ll-cal-cell.is-sel { background: var(--ll-acc-soft); color: var(--ll-acc); box-shadow: inset 0 0 0 1.5px var(--ll-acc); font-weight: 700; }
+#ll-overlay .ll-cal-cell.is-past:not(.is-today):not(.is-sel) { opacity: 0.55; }
+.ll-cal-dots { display: flex; gap: 2px; height: 4px; }
+.ll-cal-dots i { width: 4px; height: 4px; border-radius: 50%; background: #f59e0b; }
+.ll-cal-dots i.is-ai { background: #8b5cf6; }
+.ll-cal-dots i.is-done { background: var(--ll-muted); opacity: 0.6; }
+.ll-cal-selbar {
+    position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 9px 11px;
+    border-radius: 12px; background: var(--ll-panel); border: 1px solid var(--ll-border);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.ll-cal-selbar span { flex: 1; min-width: 0; font-size: 12px; color: var(--ll-muted); }
+.ll-day-hero {
+    display: flex; flex-direction: column; gap: 4px; padding: 13px 14px; border-radius: 14px;
+    background: linear-gradient(135deg, rgba(139, 92, 246, 0.16), rgba(59, 130, 246, 0.10));
+    border: 1px solid var(--ll-border-soft);
+}
+.ll-day-hero b { font-size: 17px; }
+.ll-day-hero small { font-size: 11.5px; color: var(--ll-muted); }
+.ll-day-tagline { font-size: 12.5px; line-height: 1.5; }
+.ll-timeline { display: flex; flex-direction: column; gap: 0; padding-left: 4px; }
+.ll-tl-item { display: grid; grid-template-columns: 46px 14px 1fr; gap: 8px; align-items: stretch; }
+.ll-tl-time { font-size: 11.5px; color: var(--ll-muted); text-align: right; padding-top: 10px; font-variant-numeric: tabular-nums; }
+.ll-tl-rail { position: relative; display: flex; justify-content: center; }
+.ll-tl-rail::before { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ll-border-soft); }
+.ll-tl-rail i { position: relative; margin-top: 12px; width: 10px; height: 10px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 3px var(--ll-bg); }
+.ll-tl-item.is-ai .ll-tl-rail i { background: #8b5cf6; }
+.ll-tl-item.is-done .ll-tl-rail i { background: var(--ll-muted); }
+.ll-tl-card { margin: 4px 0; padding: 8px 10px; border-radius: 11px; background: var(--ll-card); border: 1px solid var(--ll-border-soft); display: flex; gap: 8px; align-items: flex-start; }
+.ll-tl-item.is-done .ll-tl-card { opacity: 0.58; }
+.ll-tl-item.is-done .ll-tl-card b { text-decoration: line-through; }
+.ll-tl-card .ll-row-main b { white-space: normal; }
+.ll-src-tag { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(139, 92, 246, 0.16); color: #a78bfa; font-style: normal; font-weight: 600; }
+.is-light .ll-src-tag { color: #6d28d9; }
+.ll-note-due { font-size: 10.5px; color: var(--ll-acc); }
+
+/* v2.3.0 淘宝与闲鱼商城卡片、取件码与砍价约定标签 */
+.ll-shop-search { display: flex; gap: 6px; align-items: center; }
+.ll-shop-search .ll-input { flex: 1 1 auto; min-width: 0; }
+.ll-shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 9px; }
+.ll-shop-card {
+    display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 12px;
+    background: var(--ll-card); border: 1px solid var(--ll-border-soft);
+}
+.ll-shop-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ll-shop-top small { font-size: 10.5px; color: var(--ll-muted); }
+.ll-shop-title { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ll-shop-desc { font-size: 11.5px; color: var(--ll-muted); line-height: 1.45; flex: 1 1 auto; }
+.ll-shop-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.ll-shop-price { font-size: 15px; font-weight: 800; color: #f97316; }
+.ll-shop-meta small { font-size: 11px; color: var(--ll-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-shop-acts { display: flex; gap: 5px; justify-content: flex-end; }
+.ll-pickup-box {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 11px; border-radius: 10px;
+    background: rgba(249, 115, 22, 0.14); border: 1px solid rgba(249, 115, 22, 0.34); font-size: 12px;
+}
+.ll-pickup-box b { font-size: 16px; letter-spacing: 0.06em; color: #f97316; font-variant-numeric: tabular-nums; }
+.ll-pickup-box span { font-size: 11px; color: var(--ll-muted); margin-left: auto; }
+.ll-trace-line { font-size: 11.5px; color: var(--ll-muted); line-height: 1.45; padding: 5px 8px; border-radius: 8px; background: var(--ll-sub); }
+.ll-deal-tag { margin-top: 4px; font-size: 11px; font-weight: 700; color: #f97316; }

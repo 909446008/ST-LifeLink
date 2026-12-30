@@ -19,6 +19,7 @@ import { runLifeLinkAi } from './ai-router.js';
 import { pushCharacterInfoToBubbleSkin } from './bridge-client.js';
 import { syncFromMvuToLifeLink } from './mvu-sync.js';
 import { renderPromptMessages } from './prompts.js';
+import { parseWorldTimeText, applyWorldTimePatch } from './world-clock.js';
 
 const PROMPT_KEY = 'st_lifelink_sync';
 let scanningFloor = false;
@@ -159,9 +160,12 @@ export async function scanStoryFloorAndSync({ floorIndex = null, onNotify = null
 
         let applied = 0;
         if (data.worldTime && (data.worldTime.date || data.worldTime.time)) {
-            if (data.worldTime.date) st.worldTime.date = String(data.worldTime.date);
-            if (data.worldTime.weekday) st.worldTime.weekday = String(data.worldTime.weekday);
-            if (data.worldTime.time) st.worldTime.time = String(data.worldTime.time);
+            const p = parseWorldTimeText(`${data.worldTime.date || ''} ${data.worldTime.time || ''}`) || {};
+            applyWorldTimePatch(st, {
+                date: p.date || (/^\d{4}-\d{2}-\d{2}$/.test(String(data.worldTime.date || '')) ? String(data.worldTime.date) : ''),
+                time: p.time || '',
+                weekday: p.date ? '' : String(data.worldTime.weekday || ''),
+            }, 'story');
             applied++;
         }
 

@@ -13,6 +13,8 @@ export const LIFELINK_TASKS = [
     { id: 'moments', label: '朋友圈与 QQ 空间', tier: 'main' },
     { id: 'community', label: '贴吧热帖与抖音直播', tier: 'main' },
     { id: 'questGen', label: '随机委托与资产推演', tier: 'lite' },
+    { id: 'calendarPlan', label: '日历 AI 排程', tier: 'lite' },
+    { id: 'commerce', label: '淘宝闲鱼交易与售后', tier: 'main' },
     { id: 'proactivePush', label: 'AI 主动生态事件', tier: 'main' },
     { id: 'storyScan', label: '正楼增量回流扫描', tier: 'lite' },
     { id: 'storyDigest', label: '正楼记忆摘要压缩', tier: 'lite' },

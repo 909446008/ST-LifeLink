@@ -5,9 +5,10 @@
  * - 全部支持自由拖拽定位 + 右下角自由放大缩小，自动持久化
  */
 
-import { escapeHtml, formatMoney, advanceDateString } from './utils.js';
+import { escapeHtml, formatMoney } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, saveChatState } from './storage.js';
+import { advanceWorldDay, worldTimeSourceLabel } from './world-clock.js';
 import { rollInitialWalletBalance } from './life-engine.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
@@ -110,19 +111,17 @@ export function renderDesktopWidgetsLayer(layerEl, stageEl, { openApp, rerender,
 
     // 1. 时钟与日期组件
     const clockCard = createWidgetCard(stageEl, 'clock', '剧情时钟', store.items.clock, `
-        <div class="ll-dwid-time">${escapeHtml(st.worldTime.time || '09:30')}</div>
-        <div class="ll-dwid-sub">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
+        <div class="ll-dwid-time">${escapeHtml(st.worldTime.time || '')}</div>
+        <div class="ll-dwid-sub">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')} · ${worldTimeSourceLabel(st.worldTime)}</div>
         <div class="ll-dwid-foot">
             <button type="button" class="ll-btn-xs" data-act="nextday">推进一天</button>
             <button type="button" class="ll-btn-xs" data-act="cal">日历</button>
         </div>
     `, { minW: 210, minH: 124 });
     clockCard.querySelector('[data-act="nextday"]').onclick = () => {
-        const next = advanceDateString(st.worldTime.date, 1);
-        st.worldTime.date = next.date;
-        if (next.weekday) st.worldTime.weekday = next.weekday;
-        st.worldTime.dayCount = (Number(st.worldTime.dayCount) || 1) + 1;
+        const r = advanceWorldDay(st, 1);
         saveChatState(); rerender();
+        if (r?.notes?.length) notify(r.notes.join('；'));
     };
     clockCard.querySelector('[data-act="cal"]').onclick = () => openApp('calendar');
     layerEl.appendChild(clockCard);

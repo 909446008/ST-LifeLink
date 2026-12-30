@@ -25,6 +25,7 @@ function isPhoneLayout(root) {
     if (s.lockDeviceMode) return detectRealDeviceType() === 'phone';
     if ((s.shellMode || 'auto') === 'phone') return true;
     if (root?.closest?.('.ll-ipad-split')) return true;
+    if (root?.closest?.('.ll-mac-win[data-size="mini"]')) return true;
     return false;
 }
 
@@ -70,6 +71,7 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
             const unread = msgs.filter((m) => m.unread).length;
             const row = document.createElement('button');
             row.type = 'button';
+            row.title = c.name;
             row.className = `ll-wc-peer ${selected?.norm === c.norm && view === 'chats' && !phoneMode ? 'active' : ''}`;
             const prev = !last ? (c.relation || '点击发消息') : (last.kind === 'sticker' ? '[表情包]' : (last.kind === 'voice' ? '[语音]' : (last.kind === 'image' ? '[图片]' : (last.kind === 'file' ? '[文件]' : (last.kind === 'transfer' ? '[转账]' : (last.kind === 'recalled' ? '撤回了一条消息' : last.text))))));
             row.innerHTML = `<span class="ll-av"></span><span class="ll-wc-pmeta"><span class="ll-wc-pname">${escapeHtml(c.name)}${c.status === 'blocked' ? ' <em class="ll-tag-red">已拉黑</em>' : ''}</span><span class="ll-wc-plast">${escapeHtml(prev.slice(0, 24))}</span></span>${unread > 0 ? `<span class="ll-badge">${unread}</span>` : ''}`;

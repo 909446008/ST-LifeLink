@@ -8,7 +8,7 @@ import { getSettings } from './settings.js';
 import { getChatState } from './storage.js';
 import { runProactiveAppAction } from './life-engine.js';
 
-const APP_KEYS = ['wechat', 'quest', 'moments', 'community'];
+const APP_KEYS = ['wechat', 'quest', 'moments', 'community', 'commerce'];
 const lastRunAt = {};
 let tickTimer = null;
 let running = false;

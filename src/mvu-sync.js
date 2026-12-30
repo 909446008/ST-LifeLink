@@ -8,6 +8,7 @@
 import { getSTContext, normalizeName } from './utils.js';
 import { getSettings } from './settings.js';
 import { getChatState, saveChatState, upsertBackpackItem, upsertContact } from './storage.js';
+import { parseWorldTimeText, applyWorldTimePatch } from './world-clock.js';
 
 const PATH_PATTERNS = {
     money: /(money|gold|coin|cash|wallet|balance|credit|yen|资金|金钱|余额|零钱|存款|货币|信用点|银两)/i,
@@ -174,6 +175,13 @@ export function syncFromMvuToLifeLink(chatId = '') {
                 }
             }
         }
+    }
+
+    if (paths.worldTime) {
+        const rawT = getByPath(root, paths.worldTime);
+        const txt = Array.isArray(rawT) ? String(rawT[0] ?? '') : (rawT && typeof rawT === 'object' ? Object.values(rawT).filter((v) => typeof v !== 'object').join(' ') : String(rawT ?? ''));
+        const p = parseWorldTimeText(txt);
+        if (p && applyWorldTimePatch(st, p, 'mvu')) changes++;
     }
 
     if (changes > 0) saveChatState();

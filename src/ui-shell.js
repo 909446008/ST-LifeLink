@@ -18,7 +18,9 @@ import { renderTiebaApp } from './ui-tieba.js';
 import { renderDouyinApp } from './ui-douyin.js';
 import { renderContactsApp } from './ui-contacts.js';
 import { renderCalendarApp, renderNotesApp, renderBagWalletApp } from './ui-life.js';
+import { renderTaobaoApp, renderXianyuApp } from './ui-commerce.js';
 import { renderSettingsApp } from './ui-settings.js';
+import { refreshLiveWorldTime } from './world-clock.js';
 import {
     snapshotScrollPositions,
     restoreScrollPositions,
@@ -43,6 +45,8 @@ const APPS = [
     { id: 'contacts', label: '通讯录', bg: 'linear-gradient(145deg,#818cf8,#6366f1)', svg: '<circle cx="12" cy="8.5" r="3.2"/><path d="M6.5 18.5c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/>', dock: false },
     { id: 'calendar', label: '日历', bg: 'linear-gradient(145deg,#f87171,#dc2626)', svg: '<rect x="4.5" y="6" width="15" height="13.5" rx="2.5"/><path d="M8 4v3M16 4v3M4.5 10.5h15"/>', dock: false },
     { id: 'notes', label: '备忘录', bg: 'linear-gradient(145deg,#fbbf24,#d97706)', svg: '<path d="M6 5h12v14H6z"/><path d="M9 9h6M9 13h6M9 16.5h4"/>', dock: false },
+    { id: 'taobao', label: '淘宝', bg: 'linear-gradient(145deg,#fb923c,#ea580c)', svg: '<path d="M6 8h12l-1 11H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>', dock: false },
+    { id: 'xianyu', label: '闲鱼', bg: 'linear-gradient(145deg,#facc15,#eab308)', svg: '<path d="M4 12c3.5-4 8.5-4 12 0-3.5 4-8.5 4-12 0Z"/><path d="M16 12l4-3v6l-4-3Z"/><circle cx="8.5" cy="11.5" r="0.8"/>', dock: false },
     { id: 'wallet', label: '钱包背包', bg: 'linear-gradient(145deg,#10b981,#0f766e)', svg: '<rect x="4" y="7" width="16" height="11" rx="2.5"/><path d="M15 12.5h5"/>', dock: false },
     { id: 'settings', label: '设置', bg: 'linear-gradient(145deg,#64748b,#334155)', svg: '<circle cx="12" cy="12" r="3"/><path d="M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.3 6.3l1.6 1.6M16.1 16.1l1.6 1.6M17.7 6.3l-1.6 1.6M7.9 16.1l-1.6 1.6"/>', dock: true },
 ];
@@ -55,6 +59,7 @@ let wechatSubView = 'chats';
 let activePeerNorm = '';
 let desktopQuestOpen = false;
 let bannerTimer = null;
+let liveClockTimer = null;
 
 registerSessionResetHook(() => {
     activeApp = '';
@@ -127,6 +132,7 @@ export function showPhoneBanner({ title, body, app = 'wechat', peerNorm = '', su
 export function closeLifeLinkShell() {
     closeActiveCustomSelect();
     stopTtsPlayback();
+    if (liveClockTimer) { clearInterval(liveClockTimer); liveClockTimer = null; }
     if (overlayEl) { overlayEl.remove(); overlayEl = null; shellDragApi = null; }
     updateFabBadge();
 }
@@ -176,6 +182,13 @@ function renderAppInto(appId, container) {
         setSubView: (v) => { wechatSubView = v; },
         rerender: appId === 'settings' ? () => renderShellContent() : rerenderLocal,
         notify: showToastNotice,
+        openApp: (id) => {
+            const meta = APPS.find((a) => a.id === id);
+            if (!meta) return;
+            if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(meta, overlayEl?.querySelector('#ll-stage')?.getBoundingClientRect());
+            else activeApp = id;
+            renderShellContent();
+        },
         openWeChatWith: (norm) => {
             activePeerNorm = norm;
             wechatSubView = 'chats';
@@ -195,6 +208,8 @@ function renderAppInto(appId, container) {
     else if (appId === 'contacts') renderContactsApp(container, deps);
     else if (appId === 'calendar') renderCalendarApp(container, deps);
     else if (appId === 'notes') renderNotesApp(container, deps);
+    else if (appId === 'taobao') renderTaobaoApp(container, deps);
+    else if (appId === 'xianyu') renderXianyuApp(container, deps);
     else if (appId === 'wallet') renderBagWalletApp(container, deps);
     else renderSettingsApp(container, deps);
 }
@@ -458,6 +473,16 @@ export function openLifeLinkShell(target = '') {
 
     // 先完成首次布局渲染以获取精确的 stage 可用宽高，再将默认双窗口严丝合缝平铺铺满整屏
     renderShellContent();
+    if (!liveClockTimer) {
+        liveClockTimer = setInterval(() => {
+            if (!overlayEl) return;
+            const st = getChatState();
+            if (st.worldTime?.source === 'device') {
+                refreshLiveWorldTime(st);
+                syncShellChromeOnly();
+            }
+        }, 30000);
+    }
     if (getEffectiveShellMode() === 'desktop' && getOpenDesktopWindows().length === 0) {
         const stage = overlayEl.querySelector('#ll-stage');
         const rect = { width: stage?.clientWidth || 1120, height: stage?.clientHeight || 560 };

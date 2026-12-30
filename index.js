@@ -12,7 +12,7 @@ import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 import { startProactiveScheduler, triggerStoryDrivenProactive, resetSchedulerSessionTimers } from './src/proactive-scheduler.js';
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.2.4';
+const ASSET_VERSION = '2.3.0';
 let initialized = false;
 let lastViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
 let resizeTimer = null;

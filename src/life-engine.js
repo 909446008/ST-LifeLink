@@ -17,8 +17,9 @@ import { renderPromptMessages } from './prompts.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateMomentPost } from './wechat-engine.js';
 import { generateTiebaFeed, generateDouyinFeed } from './community-engine.js';
+import { runProactiveCommerceEvent } from './commerce-engine.js';
 
-function buildWorldContextSnippet() {
+export function buildWorldContextSnippet() {
     const ctx = getSTContext();
     const ch = ctx?.characters?.[ctx?.characterId];
     const recent = (ctx?.chat || []).slice(-6).map((m) => `${m.name || '旁白'}：${String(m.mes || '').slice(0, 220)}`).join('\n');
@@ -228,6 +229,9 @@ export async function runProactiveAppAction(appKey) {
                 return { app: 'douyin', title: `抖音 · ${top.author}`, body: top.title };
             }
         }
+    }
+    if (appKey === 'commerce') {
+        return await runProactiveCommerceEvent();
     }
     return null;
 }

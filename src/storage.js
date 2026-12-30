@@ -7,6 +7,7 @@
 import { getActiveChatId, normalizeName, uid, getSTContext } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getBridgeCharacters } from './bridge-client.js';
+import { resolveInitialWorldTime, ensureWorldTimeSource, refreshLiveWorldTime } from './world-clock.js';
 
 const MAX_CHATS = 50;
 
@@ -16,7 +17,7 @@ export function createEmptyChatState() {
     const curChar = String(ctx?.name2 || '').trim();
     const state = {
         updatedAt: Date.now(),
-        worldTime: { date: '2025-05-01', weekday: '周四', time: '09:30', dayCount: 1 },
+        worldTime: resolveInitialWorldTime(),
         wallet: {
             currency: s.defaultCurrency || '¥',
             balance: 0,
@@ -33,7 +34,9 @@ export function createEmptyChatState() {
         qzone: [], // { id, author, norm, text, mood, time, likes:[], comments:[] }
         tieba: { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] },
         douyin: { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } },
-        calendar: [], // { id, date, time, title, note, relatedName, done, source }
+        calendar: [], // { id, date, time, title, note, relatedName, done, source('user'|'story'|'ai'), planId }
+        dayMeta: {}, // date -> { tagline, mood, plannedAt }
+        shop: null, // 淘宝 / 闲鱼状态，由 commerce-store.js 懒初始化
         notes: [], // { id, title, content, isTodo, done, updatedAt, source }
         stickers: [], // { id, ref, originCharacter, mood, caption, savedAt }
         memoryBook: {}, // norm -> { name, identity, appearance, outfit, personality, relationship, extra, updatedAt }
@@ -81,6 +84,9 @@ export function getChatState(chatId = '') {
     if (!Array.isArray(st.qzone)) st.qzone = [];
     if (!st.tieba || typeof st.tieba !== 'object') st.tieba = { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] };
     if (!st.douyin || typeof st.douyin !== 'object') st.douyin = { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } };
+    if (!st.dayMeta || typeof st.dayMeta !== 'object') st.dayMeta = {};
+    ensureWorldTimeSource(st);
+    refreshLiveWorldTime(st);
     st.updatedAt = Date.now();
     return st;
 }

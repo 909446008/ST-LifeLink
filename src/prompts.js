@@ -4,6 +4,7 @@
 
 import { deepClone, uid } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
+import { EXTRA_PROMPT_DEFAULTS } from './prompts-extra.js';
 
 export const PROMPT_TASKS = [
     { id: 'wechatChat', label: '微信私聊回复', vars: ['{{char}}', '{{user}}', '{{persona}}', '{{time}}', '{{story}}', '{{history}}', '{{action}}', '{{moods}}'] },
@@ -18,9 +19,18 @@ export const PROMPT_TASKS = [
     { id: 'questGen', label: '桌面随机委托任务', vars: ['{{user}}', '{{time}}', '{{currency}}', '{{contacts}}', '{{context}}'] },
     { id: 'proactivePush', label: 'NPC 主动私聊发起', vars: ['{{char}}', '{{user}}', '{{persona}}', '{{time}}', '{{story}}', '{{history}}'] },
     { id: 'storyScan', label: '正楼增量回流扫描', vars: ['{{user}}', '{{time}}', '{{currency}}', '{{floorText}}'] },
+    { id: 'calendarPlan', label: '日历 AI 排程', vars: ['{{user}}', '{{time}}', '{{dates}}', '{{focus}}', '{{existing}}', '{{todos}}', '{{contacts}}', '{{context}}'] },
+    { id: 'shopFeed', label: '淘宝 / 闲鱼商品流', vars: ['{{platform}}', '{{keyword}}', '{{currency}}', '{{context}}'] },
+    { id: 'shopChat', label: '商家 / 买家聊天与还价', vars: ['{{role}}', '{{item}}', '{{price}}', '{{floor}}', '{{history}}', '{{text}}', '{{context}}'] },
+    { id: 'afterSale', label: '退货换货审核', vars: ['{{item}}', '{{price}}', '{{kind}}', '{{reason}}', '{{shop}}', '{{context}}'] },
+    { id: 'xianyuBuyers', label: '闲鱼买家咨询', vars: ['{{item}}', '{{price}}', '{{desc}}', '{{currency}}', '{{context}}'] },
 ];
 
 function createDefaults() {
+    return { ...createBaseDefaults(), ...EXTRA_PROMPT_DEFAULTS };
+}
+
+function createBaseDefaults() {
     return {
         wechatChat: [
             {

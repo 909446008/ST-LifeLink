@@ -15,6 +15,8 @@ const APP_BADGE = {
     quest: { label: '委托', color: '#f59e0b' },
     tieba: { label: '贴吧', color: '#6366f1' },
     douyin: { label: '抖音', color: '#ec4899' },
+    taobao: { label: '淘宝', color: '#ea580c' },
+    xianyu: { label: '闲鱼', color: '#eab308' },
     commerce: { label: '商城', color: '#f97316' },
 };
 
@@ -53,7 +55,8 @@ export function emitDanmakuNotice({ app = 'wechat', title = '新动态', body = 
     const cfg = s.danmaku;
     if (!cfg?.enabled) return false;
     const appKey = APP_BADGE[app] ? app : 'wechat';
-    if (cfg.apps && cfg.apps[appKey] === false) return false;
+    const switchKey = (appKey === 'taobao' || appKey === 'xianyu') ? 'commerce' : appKey;
+    if (cfg.apps && cfg.apps[switchKey] === false) return false;
 
     const mode = resolveDisplayMode();
     const style = (mode === 'desktop' && cfg.style === 'barrage') ? 'barrage' : 'toast';
