@@ -1,6 +1,6 @@
 /**
  * ST-LifeLink · 三端悬浮轻弹幕 / 通知流播报（悬停暂停、可手叉、精准跳子页）
- * - 手机端：顶部灵动岛下方轻盈滑出胶囊（最多 2 条）
+ * - 手机端：状态栏 / 安全区下方轻盈滑出胶囊，避开刘海与挖孔（最多 2 条）
  * - 平板端：右上角磨砂通知栈（最多 3 条）
  * - 电脑端：右上角通知栈 或 顶部单行飘屏弹幕（悬停即停方便点击直达）
  */
@@ -29,6 +29,10 @@ export function setDanmakuJumpHandler(fn) {
 }
 
 function resolveDisplayMode() {
+    const shell = document.getElementById('ll-overlay');
+    if (shell?.classList.contains('ll-mode-phone')) return 'phone';
+    if (shell?.classList.contains('ll-mode-tablet')) return 'tablet';
+    if (shell?.classList.contains('ll-mode-desktop')) return 'desktop';
     if (isMobileViewport()) return 'phone';
     const s = getSettings();
     if (s.lockDeviceMode) return detectRealDeviceType();

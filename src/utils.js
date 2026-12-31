@@ -2,6 +2,8 @@
  * ST-LifeLink · 基础工具与 SillyTavern 上下文桥接
  */
 
+import { detectDeviceClass } from './form-factor.js';
+
 export function getSTContext() {
     if (typeof window !== 'undefined' && window.SillyTavern && typeof window.SillyTavern.getContext === 'function') {
         try { return window.SillyTavern.getContext(); } catch { return null; }
@@ -200,26 +202,12 @@ export function isMobileViewport() {
  */
 export function detectRealDeviceType() {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'desktop';
-    const ua = String(navigator.userAgent || '');
-    const maxTouch = Number(navigator.maxTouchPoints) || 0;
-    const uaMobile = navigator.userAgentData?.mobile;
-    const coarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    // 设备档优先转调统一纯函数（UA / UA-CH / iPadOS 伪装 Mac / 指针 / 短边）
+    const deviceClass = detectDeviceClass(window);
+    if (deviceClass === 'phone' || deviceClass === 'tablet') return deviceClass;
+    // 桌面端保留原有窄窗保护（其他模块依赖旧行为，不改语义）
     const fine = Boolean(window.matchMedia?.('(pointer: fine)').matches);
     const w = window.innerWidth || 1280;
-    const h = window.innerHeight || 800;
-    const shortSide = Math.min(window.screen?.width || w, window.screen?.height || h);
-
-    // 1. iPadOS 13+ 伪装成 macOS 的真 iPad
-    if (/Macintosh/i.test(ua) && maxTouch > 1) return 'tablet';
-    // 2. 显式平板 UA（iPad / Android 平板 / 鸿蒙平板等）
-    if (/iPad|Tablet|PlayBook|Silk|Kindle|\bPad\b|SM-T|SM-X|HarmonyOS.*Tablet/i.test(ua)) return 'tablet';
-    if (/Android/i.test(ua) && !/Mobile/i.test(ua)) return 'tablet';
-    // 3. 手机 UA / Client Hints
-    if (uaMobile === true || /iPhone|iPod|Android.*Mobile|Windows Phone|HarmonyOS.*Mobile|Mobile/i.test(ua)) return 'phone';
-    // 4. 触控设备物理尺寸兜底
-    if (coarse && shortSide <= 500) return 'phone';
-    if (coarse && maxTouch >= 2 && shortSide > 500 && shortSide <= 1100) return 'tablet';
-    // 5. 桌面端窄窗保护
     if (w <= 760) return 'phone';
     if (!fine && w <= 1080) return 'tablet';
     return 'desktop';

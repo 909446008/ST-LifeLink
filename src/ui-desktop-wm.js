@@ -21,6 +21,29 @@ export function getWindowSizeTier(w) {
 const windows = []; // { id, appId, title, x, y, w, h, z, minimized, maximized }
 registerSessionResetHook(() => { windows.length = 0; });
 
+/* —— 窗口几何记忆：关闭 / 拖动 / 缩放后按 appId 存入 settings，重开还原 —— */
+function loadSavedGeom(appId) {
+    try {
+        const g = getSettings().windowGeoms?.[appId];
+        return g && Number.isFinite(g.w) && g.w >= WIN_MIN_W && Number.isFinite(g.h) && g.h >= WIN_MIN_H ? g : null;
+    } catch { return null; }
+}
+
+function saveWinGeom(appId) {
+    const win = windows.find((w) => w.appId === appId);
+    if (!win || win.maximized) return;
+    try {
+        const s = getSettings();
+        s.windowGeoms = { ...(s.windowGeoms || {}), [appId]: { x: Math.round(win.x), y: Math.round(win.y), w: Math.round(win.w), h: Math.round(win.h) } };
+        saveSettings();
+    } catch { /* ignore */ }
+}
+
+/* 拖拽 / 缩放期间禁用页面文字选中，防止拖动时误划选文本 */
+function setInteracting(on) {
+    try { document.body.classList.toggle('ll-wm-interacting', Boolean(on)); } catch { /* ignore */ }
+}
+
 export function snapshotScrollPositions(rootEl) {
     const map = new Map();
     if (!rootEl) return map;
@@ -59,16 +82,17 @@ export function openOrFocusDesktopWindow(appMeta, stageRect) {
     }
     const sw = Math.max(680, stageRect?.width || 960);
     const sh = Math.max(460, stageRect?.height || 600);
-    const isWide = ['wechat', 'qq', 'settings'].includes(appMeta.id);
-    const w = Math.min(sw - 32, isWide ? 660 : 480);
-    const h = Math.min(sh - 32, isWide ? 520 : 490);
+    const isWide = ['wechat', 'qq', 'settings', 'contacts', 'taobao', 'xianyu', 'map', 'ride', 'food'].includes(appMeta.id);
+    const saved = loadSavedGeom(appMeta.id);
     const offset = (windows.length % 5) * 28;
+    const w = Math.max(WIN_MIN_W, Math.min(sw - 24, saved?.w ?? Math.min(sw - 32, isWide ? 720 : 500)));
+    const h = Math.max(WIN_MIN_H, Math.min(sh - 24, saved?.h ?? Math.min(sh - 32, isWide ? 560 : 500)));
     win = {
         id: `win_${appMeta.id}`,
         appId: appMeta.id,
         title: appMeta.label,
-        x: Math.max(14, Math.min(sw - w - 14, 34 + offset)),
-        y: Math.max(14, Math.min(sh - h - 14, 20 + offset)),
+        x: Math.max(8, Math.min(sw - w - 8, saved?.x ?? 34 + offset)),
+        y: Math.max(8, Math.min(sh - h - 8, saved?.y ?? 20 + offset)),
         w,
         h,
         z: ++zSeed,
@@ -81,7 +105,10 @@ export function openOrFocusDesktopWindow(appMeta, stageRect) {
 
 export function closeDesktopWindow(appId) {
     const idx = windows.findIndex((w) => w.appId === appId);
-    if (idx >= 0) windows.splice(idx, 1);
+    if (idx >= 0) {
+        saveWinGeom(appId); // 关闭前记住几何，重开还原
+        windows.splice(idx, 1);
+    }
 }
 
 export function tileDesktopWindows(stageRect) {
@@ -135,7 +162,10 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange,
                 <span style="width:48px;"></span>
             </div>
             <div class="ll-mac-wbody"></div>
-            <div class="ll-mac-rz" title="拖动调整窗口大小"></div>
+            <div class="ll-mac-rz is-se" title="拖动调整窗口大小"></div>
+            <div class="ll-mac-rz is-sw" title="拖动调整窗口大小"></div>
+            <div class="ll-mac-rz is-ne" title="拖动调整窗口大小"></div>
+            <div class="ll-mac-rz is-nw" title="拖动调整窗口大小"></div>
         `;
 
         el.addEventListener('pointerdown', () => {
@@ -161,6 +191,7 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange,
         bar.addEventListener('pointerdown', (e) => {
             if (win.maximized || e.target.closest('button')) return;
             const sx = e.clientX, sy = e.clientY, ox = win.x, oy = win.y;
+            setInteracting(true);
             const move = (ev) => {
                 const maxX = Math.max(0, stageEl.clientWidth - Math.min(win.w, 160));
                 win.x = Math.max(0, Math.min(maxX, ox + (ev.clientX - sx)));
@@ -168,52 +199,74 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange,
                 el.style.left = `${win.x}px`;
                 el.style.top = `${win.y}px`;
             };
-            const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
-            window.addEventListener('pointermove', move);
-            window.addEventListener('pointerup', up);
-            window.addEventListener('pointercancel', up);
-        });
-
-        // 右下角调整单个 App 窗口大小
-        const rz = el.querySelector('.ll-mac-rz');
-        rz.addEventListener('pointerdown', (e) => {
-            if (win.maximized) return;
-            e.stopPropagation();
-            const sx = e.clientX, sy = e.clientY, ow = win.w, oh = win.h;
-            const startTier = getWindowSizeTier(ow);
-            const move = (ev) => {
-                const maxX = Math.max(0, stageEl.clientWidth - WIN_MIN_W - 8);
-                if (win.x > maxX) { win.x = maxX; el.style.left = `${win.x}px`; }
-                const maxW = Math.max(WIN_MIN_W, stageEl.clientWidth - win.x - 8);
-                const maxH = Math.max(WIN_MIN_H, stageEl.clientHeight - win.y - 8);
-                win.w = Math.max(WIN_MIN_W, Math.min(maxW, ow + (ev.clientX - sx)));
-                win.h = Math.max(WIN_MIN_H, Math.min(maxH, oh + (ev.clientY - sy)));
-                el.style.width = `${win.w}px`;
-                el.style.height = `${win.h}px`;
-                el.dataset.size = getWindowSizeTier(win.w);
-            };
             const up = () => {
                 window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
-                // 跨入/跨出单栏档时需要重建应用结构（列表与详情两级页），其余档位纯 CSS 实时切换
-                const endTier = getWindowSizeTier(win.w);
-                if ((startTier === 'mini') !== (endTier === 'mini')) onStateChange();
+                setInteracting(false);
+                saveWinGeom(win.appId);
             };
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);
             window.addEventListener('pointercancel', up);
         });
 
-        renderAppContent(win.appId, el.querySelector('.ll-mac-wbody'));
+        // 四角自由调整 App 窗口大小（含尺寸档位跨档重建）
+        el.querySelectorAll('.ll-mac-rz').forEach((rzEl) => {
+            const dir = ['nw', 'ne', 'sw', 'se'].find((d) => rzEl.classList.contains(`is-${d}`)) || 'se';
+            rzEl.addEventListener('pointerdown', (e) => {
+                if (win.maximized) return;
+                e.stopPropagation();
+                const sx = e.clientX, sy = e.clientY;
+                const o = { x: win.x, y: win.y, w: win.w, h: win.h };
+                const oTier = getWindowSizeTier(o.w);
+                setInteracting(true);
+                const move = (ev) => {
+                    const dx = ev.clientX - sx, dy = ev.clientY - sy;
+                    let { x, y, w, h } = o;
+                    if (dir.includes('e')) w = o.w + dx;
+                    if (dir.includes('s')) h = o.h + dy;
+                    if (dir.includes('w')) { w = o.w - dx; x = o.x + dx; }
+                    if (dir.includes('n')) { h = o.h - dy; y = o.y + dy; }
+                    w = Math.max(WIN_MIN_W, w);
+                    h = Math.max(WIN_MIN_H, h);
+                    if (dir.includes('w')) x = Math.min(x, o.x + o.w - WIN_MIN_W);
+                    if (dir.includes('n')) y = Math.min(y, o.y + o.h - WIN_MIN_H);
+                    const maxX = Math.max(0, stageEl.clientWidth - w - 8);
+                    const maxY = Math.max(0, stageEl.clientHeight - h - 8);
+                    x = Math.max(0, Math.min(maxX, x));
+                    y = Math.max(0, Math.min(maxY, y));
+                    win.x = x; win.y = y; win.w = w; win.h = h;
+                    el.style.left = `${x}px`;
+                    el.style.top = `${y}px`;
+                    el.style.width = `${w}px`;
+                    el.style.height = `${h}px`;
+                    el.dataset.size = getWindowSizeTier(w);
+                };
+                const up = () => {
+                    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+                    setInteracting(false);
+                    saveWinGeom(win.appId);
+                    // 跨入/跨出单栏档时需要重建应用结构（列表与详情两级页），其余档位纯 CSS 实时切换
+                    const endTier = getWindowSizeTier(win.w);
+                    if ((oTier === 'mini') !== (endTier === 'mini')) onStateChange();
+                };
+                window.addEventListener('pointermove', move);
+                window.addEventListener('pointerup', up);
+                window.addEventListener('pointercancel', up);
+            });
+        });
+
         stageEl.appendChild(el);
+        renderAppContent(win.appId, el.querySelector('.ll-mac-wbody'));
     });
 
     restoreScrollPositions(stageEl, scrollSnap);
 }
 
 /**
- * 绑定外层设备外壳（整个 LifeLink 面板）的拖拽移动与右下角自由调整大小（桌面端有效）
+ * 绑定外层设备外壳（整个 LifeLink 面板）的拖拽移动与四角自由调整大小（桌面端有效）
+ * @param resizeEls [{ el, dir }] dir ∈ nw/ne/sw/se
  */
-export function bindOuterShellDragResize(shellEl, handleEl, resizeEl, isMobileFn) {
+export function bindOuterShellDragResize(shellEl, handleEl, resizeEls, isMobileFn) {
     const applySaved = () => {
         if (isMobileFn()) {
             shellEl.style.left = ''; shellEl.style.top = ''; shellEl.style.width = ''; shellEl.style.height = '';
@@ -234,16 +287,17 @@ export function bindOuterShellDragResize(shellEl, handleEl, resizeEl, isMobileFn
         if (isMobileFn() || e.target.closest('button, input, select')) return;
         const r = shellEl.getBoundingClientRect();
         const sx = e.clientX, sy = e.clientY;
-        let ox = r.left, oy = r.top, ow = r.width, oh = r.height;
         shellEl.classList.add('is-positioned');
-        shellEl.style.left = `${ox}px`; shellEl.style.top = `${oy}px`; shellEl.style.width = `${ow}px`; shellEl.style.height = `${oh}px`;
+        shellEl.style.left = `${r.left}px`; shellEl.style.top = `${r.top}px`; shellEl.style.width = `${r.width}px`; shellEl.style.height = `${r.height}px`;
+        setInteracting(true);
         const move = (ev) => {
-            const nl = Math.max(4, Math.min(window.innerWidth - 180, ox + (ev.clientX - sx)));
-            const nt = Math.max(4, Math.min(window.innerHeight - 80, oy + (ev.clientY - sy)));
+            const nl = Math.max(4, Math.min(window.innerWidth - 180, r.left + (ev.clientX - sx)));
+            const nt = Math.max(4, Math.min(window.innerHeight - 80, r.top + (ev.clientY - sy)));
             shellEl.style.left = `${nl}px`; shellEl.style.top = `${nt}px`;
         };
         const up = () => {
             window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+            setInteracting(false);
             const nr = shellEl.getBoundingClientRect();
             getSettings().shellBounds = { left: Math.round(nr.left), top: Math.round(nr.top), width: Math.round(nr.width), height: Math.round(nr.height) };
             saveSettings();
@@ -251,27 +305,43 @@ export function bindOuterShellDragResize(shellEl, handleEl, resizeEl, isMobileFn
         window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
 
-    resizeEl.addEventListener('pointerdown', (e) => {
-        if (isMobileFn()) return;
-        e.stopPropagation();
-        const r = shellEl.getBoundingClientRect();
-        const sx = e.clientX, sy = e.clientY;
-        shellEl.classList.add('is-positioned');
-        shellEl.style.left = `${r.left}px`; shellEl.style.top = `${r.top}px`; shellEl.style.width = `${r.width}px`; shellEl.style.height = `${r.height}px`;
-        const move = (ev) => {
-            const maxW = Math.max(320, window.innerWidth - r.left - 8);
-            const maxH = Math.max(400, window.innerHeight - r.top - 8);
-            const nw = Math.min(maxW, Math.max(Math.min(360, maxW), r.width + (ev.clientX - sx)));
-            const nh = Math.min(maxH, Math.max(Math.min(460, maxH), r.height + (ev.clientY - sy)));
-            shellEl.style.width = `${nw}px`; shellEl.style.height = `${nh}px`;
-        };
-        const up = () => {
-            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
-            const nr = shellEl.getBoundingClientRect();
-            getSettings().shellBounds = { left: Math.round(nr.left), top: Math.round(nr.top), width: Math.round(nr.width), height: Math.round(nr.height) };
-            saveSettings();
-        };
-        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    const list = Array.isArray(resizeEls) ? resizeEls : [{ el: resizeEls, dir: 'se' }];
+    list.forEach(({ el: rzEl, dir = 'se' }) => {
+        if (!rzEl) return;
+        rzEl.addEventListener('pointerdown', (e) => {
+            if (isMobileFn()) return;
+            e.stopPropagation();
+            const r = shellEl.getBoundingClientRect();
+            const sx = e.clientX, sy = e.clientY;
+            const o = { left: r.left, top: r.top, width: r.width, height: r.height };
+            shellEl.classList.add('is-positioned');
+            shellEl.style.left = `${o.left}px`; shellEl.style.top = `${o.top}px`; shellEl.style.width = `${o.width}px`; shellEl.style.height = `${o.height}px`;
+            setInteracting(true);
+            const move = (ev) => {
+                const dx = ev.clientX - sx, dy = ev.clientY - sy;
+                let { left, top, width, height } = o;
+                if (dir.includes('e')) width = o.width + dx;
+                if (dir.includes('s')) height = o.height + dy;
+                if (dir.includes('w')) { width = o.width - dx; left = o.left + dx; }
+                if (dir.includes('n')) { height = o.height - dy; top = o.top + dy; }
+                width = Math.max(320, width);
+                height = Math.max(400, height);
+                if (dir.includes('w')) left = Math.min(left, o.left + o.width - 320);
+                if (dir.includes('n')) top = Math.min(top, o.top + o.height - 400);
+                left = Math.max(4, Math.min(window.innerWidth - width - 4, left));
+                top = Math.max(4, Math.min(window.innerHeight - height - 4, top));
+                shellEl.style.left = `${left}px`; shellEl.style.top = `${top}px`;
+                shellEl.style.width = `${width}px`; shellEl.style.height = `${height}px`;
+            };
+            const up = () => {
+                window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+                setInteracting(false);
+                const nr = shellEl.getBoundingClientRect();
+                getSettings().shellBounds = { left: Math.round(nr.left), top: Math.round(nr.top), width: Math.round(nr.width), height: Math.round(nr.height) };
+                saveSettings();
+            };
+            window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+        });
     });
 
     return { applySaved };

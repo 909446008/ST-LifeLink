@@ -1,28 +1,17 @@
 /**
- * ST-LifeLink · 全双工正楼双向记忆引擎
- * 1) 正向（小手机 -> 正楼）：将未同步的微信/转账/背包/备忘录/MVU 变动压缩为隐藏提示词注入下一楼
- * 2) 反向（正楼 -> 小手机）：单次轻量模型提取当前楼层动作、时间、联系人、物品、待办与人物档案
- * 3) 回传 BubbleSkin：将增量人物外貌/性格/关系单向推送给 ST-BubbleSkin 会话角色信息
- * 4) 正文原声切片：直接提取角色最近 5–8 句原声台词，锁死微信秒回文风
+ * ST-LifeLink · 正楼双向记忆引擎（D34 / D36 / D37 改造后的门面）
+ * - 既有导出保持不变，内部改走串行同步队列（sync-queue.js）
+ * - 注入块 / 注入同步 / 注入快照标记在 sync-inject.js
+ * - 正文原声切片仍在此提供
  */
 
-import { getSTContext, normalizeName, parseJsonLoose, uid } from './utils.js';
+import { getSTContext, normalizeName } from './utils.js';
 import { getSettings } from './settings.js';
-import {
-    getChatState,
-    saveChatState,
-    upsertContact,
-    appendChatMessage,
-    upsertBackpackItem,
-} from './storage.js';
-import { runLifeLinkAi } from './ai-router.js';
-import { pushCharacterInfoToBubbleSkin } from './bridge-client.js';
-import { syncFromMvuToLifeLink } from './mvu-sync.js';
-import { renderPromptMessages } from './prompts.js';
-import { parseWorldTimeText, applyWorldTimePatch } from './world-clock.js';
+import { getActiveChatId } from './utils.js';
+import { buildStoryInjectionBlock, syncPromptInjectionToST, markPendingEventsSynced, captureInjectionSnapshot, markInjectedEventsSynced } from './sync-inject.js';
+import { requestScanNow } from './sync-queue.js';
 
-const PROMPT_KEY = 'st_lifelink_sync';
-let scanningFloor = false;
+export { buildStoryInjectionBlock, syncPromptInjectionToST, markPendingEventsSynced, captureInjectionSnapshot, markInjectedEventsSynced };
 
 /**
  * 从正楼最近 25 层提取目标角色的最近 6 句原声对白/心声（锁死口癖与语感）
@@ -65,181 +54,18 @@ export function extractVoiceSamplesForCharacter(name, limit = 6) {
 }
 
 /**
- * 构建要注入下一楼正楼的隐藏同步块（含小手机近况 + 软回写 MVU/状态栏指令）
- */
-export function buildStoryInjectionBlock(chatId = '') {
-    const s = getSettings();
-    if (!s.enabled || !s.autoInjectToStory) return '';
-    const st = getChatState(chatId);
-    const unsynced = (st.pendingEvents || []).filter((e) => !e.synced);
-    if (unsynced.length === 0) return '';
-
-    const coreList = unsynced.filter((e) => e.tier !== 'ambient').slice(-10);
-    const ambientList = unsynced.filter((e) => e.tier === 'ambient').slice(-6);
-    const mvuHints = unsynced.map((e) => e.mvuHint).filter(Boolean);
-    const blocks = ['<lifelink_phone_sync>'];
-    if (coreList.length > 0) {
-        blocks.push('【用户手机核心经历（下一楼叙事与在场角色应自然衔接，勿复述系统格式）】');
-        coreList.forEach((e) => blocks.push(`- ${e.summary}`));
-    }
-    if (ambientList.length > 0) {
-        blocks.push('【用户手机近期见闻（作为用户已知背景，仅在对话自然提及时呼应，禁止生硬播报）】');
-        ambientList.forEach((e) => blocks.push(`- ${e.summary}`));
-    }
-    if (mvuHints.length > 0) {
-        blocks.push('状态栏/MVU同步要求（请按你原有的状态栏或变量更新规则同步以下变动）：');
-        mvuHints.slice(-6).forEach((h) => blocks.push(`- ${h}`));
-    }
-    blocks.push('</lifelink_phone_sync>');
-    return blocks.join('\n');
-}
-
-export function syncPromptInjectionToST(chatId = '') {
-    const ctx = getSTContext();
-    if (!ctx || typeof ctx.setExtensionPrompt !== 'function') return false;
-    const text = buildStoryInjectionBlock(chatId);
-    const depth = Math.max(0, Math.min(8, Number(getSettings().promptDepth) || 1));
-    try {
-        ctx.setExtensionPrompt(PROMPT_KEY, text, 1, depth, false, 0);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-export function markPendingEventsSynced(chatId = '') {
-    const st = getChatState(chatId);
-    let count = 0;
-    for (const ev of st.pendingEvents || []) {
-        if (!ev.synced) { ev.synced = true; count++; }
-    }
-    if (count > 0) {
-        saveChatState();
-        syncPromptInjectionToST(chatId);
-    }
-    return count;
-}
-
-/**
- * 反向扫描指定正楼（默认最新一楼），单次轻量调用提取全量增量并回传 BubbleSkin
+ * 反向扫描指定正楼（默认由队列推导待办），走新串行队列；保留旧调用签名与返回结构
  */
 export async function scanStoryFloorAndSync({ floorIndex = null, onNotify = null } = {}) {
-    if (scanningFloor) return { skipped: true };
+    if (!getSettings().enabled) return { skipped: true };
     const ctx = getSTContext();
     const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
     if (chat.length === 0) return { skipped: true };
-
-    const idx = floorIndex === null ? chat.length - 1 : floorIndex;
-    const msg = chat[idx];
-    if (!msg || !msg.mes || String(msg.mes).trim().length < 8) return { skipped: true };
-
-    const st = getChatState();
-    if (floorIndex === null && st.lastScannedFloor >= idx) return { skipped: true };
-
-    // 先顺手同步一次 MVU 结构化变量（零模型成本）
-    syncFromMvuToLifeLink();
-
-    scanningFloor = true;
-    try {
-        const userName = ctx?.name1 || '用户';
-        const messages = renderPromptMessages('storyScan', {
-            user: userName,
-            time: `${st.worldTime.date} ${st.worldTime.time}`,
-            currency: st.wallet.currency,
-            floorText: String(msg.mes).slice(0, 35000),
-        });
-        const raw = await runLifeLinkAi({
-            task: 'storyScan',
-            messages,
-            temperature: 0.15,
-            timeoutMs: 45000,
-        });
-        const data = parseJsonLoose(raw);
-        if (!data || typeof data !== 'object') return { parsed: false };
-
-        let applied = 0;
-        if (data.worldTime && (data.worldTime.date || data.worldTime.time)) {
-            const p = parseWorldTimeText(`${data.worldTime.date || ''} ${data.worldTime.time || ''}`) || {};
-            applyWorldTimePatch(st, {
-                date: p.date || (/^\d{4}-\d{2}-\d{2}$/.test(String(data.worldTime.date || '')) ? String(data.worldTime.date) : ''),
-                time: p.time || '',
-                weekday: p.date ? '' : String(data.worldTime.weekday || ''),
-            }, 'story');
-            applied++;
-        }
-
-        for (const c of (Array.isArray(data.contacts) ? data.contacts : [])) {
-            if (!c?.name) continue;
-            const exist = st.contacts.find((x) => x.norm === normalizeName(c.name));
-            const nextStatus = c.action === 'friend_request' ? 'pending' : (c.action === 'friend' ? 'friend' : (exist?.status || 'discovered'));
-            const nextAff = Math.max(-100, Math.min(100, (exist?.affection ?? 50) + (Number(c.affectionDelta) || 0)));
-            upsertContact({ name: c.name, relation: c.relation || undefined, gender: c.gender || undefined, status: nextStatus, affection: nextAff });
-            if (c.action === 'friend_request' && onNotify) {
-                onNotify({ title: '新的好友申请', body: `${c.name} 请求添加你为微信好友`, app: 'contacts' });
-            }
-            applied++;
-        }
-
-        for (const m of (Array.isArray(data.messages) ? data.messages : [])) {
-            if (!m?.peer || !m?.text) continue;
-            upsertContact({ name: m.peer, status: 'friend' });
-            appendChatMessage(m.peer, {
-                sender: m.sender === 'user' ? 'user' : 'npc',
-                kind: Number(m.amount) > 0 ? 'transfer' : 'text',
-                text: m.text,
-                amount: Number(m.amount) || 0,
-                transferStatus: Number(m.amount) > 0 ? 'accepted' : '',
-                unread: m.sender !== 'user',
-            });
-            if (m.sender !== 'user' && onNotify) {
-                onNotify({ title: m.peer, body: m.text.slice(0, 42), app: 'wechat', peerNorm: normalizeName(m.peer) });
-            }
-            applied++;
-        }
-
-        for (const n of (Array.isArray(data.notes) ? data.notes : [])) {
-            if (!n?.title && !n?.content) continue;
-            st.notes.unshift({ id: uid('nt'), title: String(n.title || '剧情备忘'), content: String(n.content || ''), isTodo: Boolean(n.isTodo), done: false, updatedAt: Date.now(), source: 'story' });
-            applied++;
-        }
-
-        for (const ev of (Array.isArray(data.calendar) ? data.calendar : [])) {
-            if (!ev?.title) continue;
-            st.calendar.unshift({ id: uid('cal'), date: String(ev.date || st.worldTime.date), time: String(ev.time || ''), title: String(ev.title), note: '', relatedName: String(ev.relatedName || ''), done: false, source: 'story' });
-            applied++;
-        }
-
-        for (const it of (Array.isArray(data.backpack) ? data.backpack : [])) {
-            if (!it?.name) continue;
-            upsertBackpackItem({ name: it.name, qtyDelta: Number(it.qtyDelta) || 1, desc: it.desc || '', estimatedPrice: Number(it.estimatedPrice) || 0, source: 'story' });
-            applied++;
-        }
-
-        const allowPush = getSettings().autoSyncToBubbleSkin !== false;
-        for (const u of (Array.isArray(data.charUpdates) ? data.charUpdates : [])) {
-            if (!u?.name) continue;
-            const norm = normalizeName(u.name);
-            const prev = st.memoryBook[norm] || { name: u.name };
-            const merged = {
-                ...prev,
-                name: u.name,
-                identity: u.identity || prev.identity || '',
-                appearance: u.appearance || prev.appearance || '',
-                outfit: u.outfit || prev.outfit || '',
-                personality: u.personality || prev.personality || '',
-                relationship: u.relationship || prev.relationship || '',
-                gender: (u.gender === 'male' || u.gender === 'female') ? u.gender : (prev.gender || ''),
-                updatedAt: Date.now(),
-            };
-            st.memoryBook[norm] = merged;
-            if (allowPush) pushCharacterInfoToBubbleSkin(u.name, merged);
-            applied++;
-        }
-
-        st.lastScannedFloor = Math.max(st.lastScannedFloor, idx);
-        saveChatState();
-        return { parsed: true, applied };
-    } finally {
-        scanningFloor = false;
-    }
+    const res = await requestScanNow({
+        chatId: getActiveChatId(),
+        floorIndex: floorIndex === null || floorIndex === undefined ? null : Number(floorIndex),
+        onNotify,
+    });
+    if (!res || res.skipped) return { skipped: true, ...(res && res.dropped ? { dropped: true } : {}) };
+    return res;
 }

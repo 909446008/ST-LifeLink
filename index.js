@@ -6,13 +6,22 @@ import { getSTContext } from './src/utils.js';
 import { getSettings } from './src/settings.js';
 import { syncContactsFromBubbleBridge, triggerSessionResetHooks } from './src/storage.js';
 import { syncFromMvuToLifeLink } from './src/mvu-sync.js';
-import { syncPromptInjectionToST, markPendingEventsSynced, scanStoryFloorAndSync } from './src/story-sync.js';
+import { syncPromptInjectionToST } from './src/story-sync.js';
 import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanner, updateFabBadge, syncLifeLinkThemeNow } from './src/ui-shell.js';
 import { installLifeLinkBridge } from './src/lifelink-bridge.js';
 import { startProactiveScheduler, triggerStoryDrivenProactive, resetSchedulerSessionTimers } from './src/proactive-scheduler.js';
+import {
+    configureSyncHooks, onHostGenerationStarted, onHostGenerationEnded, onHostMessageReceived,
+    onHostMessageSent, onHostFloorMutation, onHostChatChanged, onVisibilityChange,
+} from './src/sync-queue.js';
+import { setGateUiHooks, setHostUnloading } from './src/sync-gate.js';
+import { mountSyncPanel, refreshSyncPanel, unmountSyncPanel } from './src/ui-sync-panel.js';
+
+let syncVisibilityHandler = null;
+let syncUnloadHandlers = null;
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.6.4';
+const ASSET_VERSION = '2.7.0';
 let initialized = false;
 let bridgeUnsub = null;
 let hostThemeObs = null;
@@ -139,25 +148,43 @@ function bindHostEvents() {
     if (es && et) {
         if (et.GENERATION_STARTED) {
             es.on(et.GENERATION_STARTED, () => {
+                // 生成开始：冻结注入快照 + 暂停取队列，生成中不取 pendingActions
+                onHostGenerationStarted();
                 syncPromptInjectionToST();
+            });
+        }
+        if (et.GENERATION_ENDED) {
+            es.on(et.GENERATION_ENDED, () => {
+                onHostGenerationEnded();
+            });
+        }
+        if (et.GENERATION_STOPPED) {
+            es.on(et.GENERATION_STOPPED, () => {
+                onHostGenerationEnded();
+            });
+        }
+        if (et.MESSAGE_SENT) {
+            es.on(et.MESSAGE_SENT, () => {
+                onHostMessageSent();
             });
         }
         if (et.MESSAGE_RECEIVED) {
             es.on(et.MESSAGE_RECEIVED, () => {
-                markPendingEventsSynced();
+                // 事件只标脏；不再在扫描前 markPendingEventsSynced，不再固定 600ms 延迟
                 if (!getSettings().enabled) return;
-                setTimeout(() => {
-                    syncFromMvuToLifeLink();
-                    if (getSettings().autoSyncFromStory) {
-                        scanStoryFloorAndSync({ onNotify: showPhoneBanner })
-                            .then(() => { safeRerenderShell(); updateFabBadge(); return triggerStoryDrivenProactive(); })
-                            .catch(() => {});
-                    } else {
-                        safeRerenderShell();
-                        triggerStoryDrivenProactive().catch(() => {});
-                    }
-                }, 600);
+                onHostMessageReceived();
+                safeRerenderShell();
+                updateFabBadge();
             });
+        }
+        // 楼层内容变化事件：swipe / 编辑 / 删除 / 更新，仅作加速器，worker 仍以 chat + ledger 对账
+        for (const key of ['MESSAGE_SWIPED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_UPDATED']) {
+            if (et[key]) {
+                es.on(et[key], () => {
+                    if (!getSettings().enabled) return;
+                    onHostFloorMutation();
+                });
+            }
         }
         if (et.CHAT_CHANGED) {
             es.on(et.CHAT_CHANGED, () => {
@@ -171,10 +198,25 @@ function bindHostEvents() {
                     syncPromptInjectionToST();
                     renderShellContent();
                     updateFabBadge();
+                    onHostChatChanged();
                 }, 350);
             });
         }
     }
+    syncVisibilityHandler = () => {
+        if (typeof document === 'undefined' || document.hidden) return;
+        if (!getSettings().enabled) return;
+        onVisibilityChange();
+        refreshSyncPanel();
+    };
+    document.addEventListener('visibilitychange', syncVisibilityHandler);
+    // 刷新 / 关闭页面时立即关闭闸门：避免卸载中断扫描的失败处理把排队动作放出去
+    const onUnloading = () => { try { setHostUnloading(true); } catch { /* ignore */ } };
+    const onPageShow = () => { try { setHostUnloading(false); } catch { /* ignore */ } };
+    window.addEventListener('beforeunload', onUnloading);
+    window.addEventListener('pagehide', onUnloading);
+    window.addEventListener('pageshow', onPageShow);
+    syncUnloadHandlers = { onUnloading, onPageShow };
 
     const bindBridgeSub = () => {
         if (bridgeUnsub || typeof window === 'undefined') return;
@@ -235,16 +277,41 @@ function bootstrap() {
         syncFromMvuToLifeLink();
         syncPromptInjectionToST();
         bindHostEvents();
+        configureSyncHooks({
+            notify: (payload) => { try { showPhoneBanner(payload); } catch { /* ignore */ } },
+            refresh: () => { safeRerenderShell(); updateFabBadge(); },
+            onDrained: () => {
+                try { updateFabBadge(); } catch { /* ignore */ }
+                try { refreshSyncPanel(); } catch { /* ignore */ }
+                try { triggerStoryDrivenProactive().catch(() => {}); } catch { /* ignore */ }
+            },
+        });
+        setGateUiHooks({
+            refresh: () => { safeRerenderShell(); updateFabBadge(); },
+            notify: (title, body, app) => { try { showPhoneBanner({ title, body, app: app === 'sync' ? 'wechat' : (app || 'wechat') }); } catch { /* ignore */ } },
+        });
+        mountSyncPanel();
         startProactiveScheduler({ onPush: showPhoneBanner, onRerender: safeRerenderShell });
+        // 刷新 / 重开后队列从 chat + ledger 重建，不重复扫已确认楼
+        setTimeout(() => { try { onHostChatChanged(); } catch { /* ignore */ } }, 200);
         if (typeof window !== 'undefined') {
             window.__llCleanup = () => {
                 try { bridgeUnsub?.(); } catch {}
-                bridgeUnsub = null;
                 try { hostThemeObs?.disconnect(); } catch {}
                 try { hostThemeMq?.removeEventListener('change', hostThemeMqHandler); } catch {}
                 if (bridgeReadyHandler) window.removeEventListener('stbs:bridge-ready', bridgeReadyHandler);
                 window.removeEventListener('resize', handleViewportResize);
                 document.removeEventListener('focusout', handleFocusOut);
+                if (syncVisibilityHandler) document.removeEventListener('visibilitychange', syncVisibilityHandler);
+                syncVisibilityHandler = null;
+                if (syncUnloadHandlers) {
+                    window.removeEventListener('beforeunload', syncUnloadHandlers.onUnloading);
+                    window.removeEventListener('pagehide', syncUnloadHandlers.onUnloading);
+                    window.removeEventListener('pageshow', syncUnloadHandlers.onPageShow);
+                    syncUnloadHandlers = null;
+                }
+                try { setHostUnloading(false); } catch { /* ignore */ }
+                try { unmountSyncPanel(); } catch { /* ignore */ }
                 initialized = false;
             };
         }

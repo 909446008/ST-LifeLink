@@ -2,23 +2,67 @@
  * ST-LifeLink · 日历应用 v2.3（月份切换 / 多选批量 AI 排程 / 单日详情时间轴 / 单日重 Roll / 待办联动）
  */
 
-import { escapeHtml, uid, bindSoftConfirm } from './utils.js';
+import { escapeHtml, uid, bindSoftConfirm, getActiveChatId } from './utils.js';
 import { getChatState, saveChatState, recordPendingStoryEvent, registerSessionResetHook } from './storage.js';
 import { syncPromptInjectionToST } from './story-sync.js';
+import { registerActionHandler, enqueuePendingAction, notifyUi, refreshUi } from './sync-gate.js';
 import { openFormDialog } from './ui-dialog.js';
 import { advanceWorldDay, weekdayOf, deviceWorldTime, worldTimeSourceLabel } from './world-clock.js';
 import { planDaysWithAI } from './calendar-engine.js';
 import { clearAppBadge } from './badges.js';
+import { getPaneSizeClass } from './ui-size-class.js';
+import { openAnchorMenu } from './ui-controls.js';
+
+function bindOverflowMenu(anchor, items) {
+    if (!anchor) return;
+    anchor.onclick = (e) => {
+        e.stopPropagation();
+        openAnchorMenu({
+            anchor,
+            items: items.map((it) => ({ id: it.id, label: it.label })),
+            onPick: (id) => {
+                const hit = items.find((x) => x.id === id);
+                if (hit?.run) hit.run();
+            },
+        });
+    };
+}
 
 let viewYear = 0;
 let viewMonth = 0;
 let detailDate = ''; // 非空时进入单日详情时间轴视图
 let multiMode = false;
 let pickedDates = new Set();
+let compactView = 'day'; // 矮容器优先显示当日时间轴，需要时切整月
 
 registerSessionResetHook(() => {
-    viewYear = 0; viewMonth = 0; detailDate = ''; multiMode = false; pickedDates = new Set();
+    viewYear = 0; viewMonth = 0; detailDate = ''; multiMode = false; pickedDates = new Set(); compactView = 'day';
 });
+
+// AI 排程走派生动作闸门：等扫描队列排空且无未确认重 roll 后才出队
+async function prepareCalendarPlan(action) {
+    const p = action.payload || {};
+    const r = await planDaysWithAI({
+        dates: Array.isArray(p.dates) ? p.dates : [],
+        focus: String(p.focus || ''),
+        includeTodos: p.includeTodos !== false,
+        replaceAi: Boolean(p.replaceAi),
+    });
+    return { r };
+}
+
+async function applyCalendarPlan(action, prepared) {
+    const r = prepared?.r || {};
+    const p = action.payload || {};
+    const msg = p.singleDate
+        ? `已为 ${p.singleDate} 安排 ${r.addedCount || 0} 项日程`
+        : `已为 ${r.days || 0} 天生成 ${r.addedCount || 0} 项日程`;
+    notifyUi('日历排程', msg, 'calendar');
+    refreshUi();
+    return { addedCount: r.addedCount || 0 };
+}
+
+registerActionHandler('calendar.plan', { prepare: prepareCalendarPlan, apply: applyCalendarPlan });
 
 function ensureViewMonth(worldDate) {
     const m = String(worldDate || '').match(/^(\d{4})-(\d{1,2})/);
@@ -143,19 +187,25 @@ async function openClockDialog(st, rerender, notify) {
     saveChatState(); rerender();
 }
 
-function renderDayDetail(root, st, ds, { rerender, notify }) {
+function renderDayDetail(root, st, ds, { rerender, notify, compactMode = false }) {
+    const sc = getPaneSizeClass(root);
+    const compact = compactMode || sc.v === 'compact' || sc.h === 'compact';
     const meta = st.dayMeta?.[ds] || {};
     const events = st.calendar.filter((e) => e.date === ds).sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
     const freeTodos = st.notes.filter((n) => !n.done && n.dueDate !== ds);
     const isToday = ds === st.worldTime.date;
 
     root.innerHTML = `
-        <div class="ll-pane">
+        <div class="ll-pane ${compact ? 'is-compact-v' : ''}">
             <div class="ll-pane-head">
-                <button type="button" class="ll-btn-xs" id="ll-day-back">‹ 月历</button>
+                ${compactMode
+                    ? '<button type="button" class="ll-btn-xs" id="ll-day-month">查看整月 ›</button>'
+                    : '<button type="button" class="ll-btn-xs" id="ll-day-back">‹ 月历</button>'}
                 <div style="display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end;">
-                    <button type="button" class="ll-btn-xs" id="ll-day-reroll">${events.some((e) => e.source === 'ai') ? '重 Roll 本日' : 'AI 排这一天'}</button>
-                    <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-day-add">新建日程</button>
+                    ${compact
+                        ? '<button type="button" class="ll-row-more" id="ll-day-more" title="更多操作">⋯</button>'
+                        : `<button type="button" class="ll-btn-xs" id="ll-day-reroll">${events.some((e) => e.source === 'ai') ? '重 Roll 本日' : 'AI 排这一天'}</button>
+                           <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-day-add">新建日程</button>`}
                 </div>
             </div>
             <div class="ll-day-hero">
@@ -165,24 +215,27 @@ function renderDayDetail(root, st, ds, { rerender, notify }) {
             </div>
             <div class="ll-sec-title">日程时间轴 (${events.length})</div>
             <div class="ll-timeline" id="ll-day-tl"></div>
-            ${freeTodos.length ? `<div class="ll-sec-title">可安排的备忘待办 (${freeTodos.length})</div><div class="ll-list" id="ll-day-todos"></div>` : ''}
+            ${!compactMode && freeTodos.length ? `<div class="ll-sec-title">可安排的备忘待办 (${freeTodos.length})</div><div class="ll-list" id="ll-day-todos"></div>` : ''}
         </div>
     `;
 
-    root.querySelector('#ll-day-back').onclick = () => { detailDate = ''; rerender(); };
-    root.querySelector('#ll-day-add').onclick = () => openNewEventDialog(st, ds, rerender);
-    root.querySelector('#ll-day-reroll').onclick = async (e) => {
-        const b = e.currentTarget; const orig = b.textContent;
-        b.disabled = true; b.textContent = '排程中…';
-        try {
-            const r = await planDaysWithAI({ dates: [ds], replaceAi: true, includeTodos: true });
-            notify(`已为 ${ds} 安排 ${r.addedCount} 项日程`);
-            rerender();
-        } catch (err) {
-            notify(`排程失败：${err.message}`, 'error');
-            b.disabled = false; b.textContent = orig;
-        }
+    const backBtn = root.querySelector('#ll-day-back');
+    if (backBtn) backBtn.onclick = () => { detailDate = ''; rerender(); };
+    const monthBtn = root.querySelector('#ll-day-month');
+    if (monthBtn) monthBtn.onclick = () => { compactView = 'month'; rerender(); };
+    const addBtn = root.querySelector('#ll-day-add');
+    if (addBtn) addBtn.onclick = () => openNewEventDialog(st, ds, rerender);
+    const doReroll = () => {
+        enqueuePendingAction('calendar.plan', { dates: [ds], replaceAi: true, includeTodos: true, singleDate: ds }, { chatId: getActiveChatId() });
+        notify('已排入队列，等待正文同步完成后生成');
+        rerender();
     };
+    const rerollBtn = root.querySelector('#ll-day-reroll');
+    if (rerollBtn) rerollBtn.onclick = doReroll;
+    bindOverflowMenu(root.querySelector('#ll-day-more'), [
+        { id: 'reroll', label: events.some((e) => e.source === 'ai') ? '重 Roll 本日' : 'AI 排这一天', run: doReroll },
+        { id: 'add', label: '新建日程', run: () => openNewEventDialog(st, ds, rerender) },
+    ]);
 
     const tl = root.querySelector('#ll-day-tl');
     if (!events.length) {
@@ -246,17 +299,36 @@ export function renderCalendarApp(root, { rerender, notify }) {
     ensureViewMonth(st.worldTime.date);
     if (detailDate) { renderDayDetail(root, st, detailDate, { rerender, notify }); return; }
 
+    const sc = getPaneSizeClass(root);
+    const compactV = sc.v === 'compact';
+    const compactH = sc.h === 'compact';
+    // Apple HIG：矮容器优先展示当日时间轴，整月按月视图主动切换，避免整月网格被裁切
+    if (compactV && compactView === 'day') {
+        renderDayDetail(root, st, st.worldTime.date, { rerender, notify, compactMode: true });
+        return;
+    }
     const monthPrefix = `${viewYear}-${String(viewMonth).padStart(2, '0')}`;
     const monthEvents = st.calendar.filter((e) => String(e.date || '').startsWith(monthPrefix));
+    const todayEvents = st.calendar.filter((e) => e.date === st.worldTime.date)
+        .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+    const listEvents = compactV ? todayEvents.slice(0, 3) : monthEvents;
+    const listTitle = compactV
+        ? `当日日程 (${todayEvents.length}) · 点日期看日详情`
+        : `本月日程 (${monthEvents.length}) · 点上方任意日期看日详情`;
 
     root.innerHTML = `
-        <div class="ll-pane">
+        <div class="ll-pane ${compactV ? 'is-compact-v' : ''} ${compactH ? 'is-compact-h' : ''}">
             <div class="ll-pane-head">
-                <div><b>日历</b><button type="button" class="ll-chip" id="ll-cal-clk" style="margin-left:6px;cursor:pointer;" title="点击校准时间">${escapeHtml(st.worldTime.date)} · ${worldTimeSourceLabel(st.worldTime)}</button></div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                    ${compactV ? '<button type="button" class="ll-btn-xs" id="ll-cal-dayview">‹ 今日</button>' : ''}
+                    <b>日历</b><button type="button" class="ll-chip" id="ll-cal-clk" style="margin-left:2px;cursor:pointer;" title="点击校准时间">${escapeHtml(compactV ? st.worldTime.date : `${st.worldTime.date} · ${worldTimeSourceLabel(st.worldTime)}`)}</button>
+                </div>
                 <div style="display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end;">
-                    <button type="button" class="ll-btn-xs ${multiMode ? 'll-btn-pri' : ''}" id="ll-cal-multi">${multiMode ? '退出多选' : 'AI 排程'}</button>
-                    <button type="button" class="ll-btn-xs" id="ll-cal-next">推进一天</button>
-                    <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-cal-add">新建</button>
+                    ${compactV || compactH
+                        ? '<button type="button" class="ll-row-more" id="ll-cal-more" title="更多操作">⋯</button>'
+                        : `<button type="button" class="ll-btn-xs ${multiMode ? 'll-btn-pri' : ''}" id="ll-cal-multi">${multiMode ? '退出多选' : 'AI 排程'}</button>
+                           <button type="button" class="ll-btn-xs" id="ll-cal-next">推进一天</button>
+                           <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-cal-add">新建</button>`}
                 </div>
             </div>
             ${buildMonthGridHtml(viewYear, viewMonth, st.worldTime.date, st.calendar)}
@@ -267,23 +339,34 @@ export function renderCalendarApp(root, { rerender, notify }) {
                     <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-cal-plan" ${pickedDates.size ? '' : 'disabled'}>开始安排</button>
                 </div>
             ` : ''}
-            <div class="ll-sec-title">本月日程 (${monthEvents.length}) · 点上方任意日期看日详情</div>
+            <div class="ll-sec-title">${listTitle}</div>
             <div class="ll-list" id="ll-cal-list"></div>
         </div>
     `;
 
     root.querySelector('#ll-cal-clk').onclick = () => openClockDialog(st, rerender, notify);
-    root.querySelector('#ll-cal-multi').onclick = () => { multiMode = !multiMode; if (!multiMode) pickedDates.clear(); rerender(); };
+    const dayViewBtn = root.querySelector('#ll-cal-dayview');
+    if (dayViewBtn) dayViewBtn.onclick = () => { compactView = 'day'; rerender(); };
+    const multiBtn = root.querySelector('#ll-cal-multi');
+    if (multiBtn) multiBtn.onclick = () => { multiMode = !multiMode; if (!multiMode) pickedDates.clear(); rerender(); };
     root.querySelector('#ll-cal-prev').onclick = () => { viewMonth--; if (viewMonth < 1) { viewMonth = 12; viewYear--; } rerender(); };
     root.querySelector('#ll-cal-nextm').onclick = () => { viewMonth++; if (viewMonth > 12) { viewMonth = 1; viewYear++; } rerender(); };
     root.querySelector('#ll-cal-today').onclick = () => { viewYear = 0; viewMonth = 0; ensureViewMonth(st.worldTime.date); rerender(); };
-    root.querySelector('#ll-cal-next').onclick = () => {
+    const doNextDay = () => {
         const r = advanceWorldDay(st, 1);
         viewYear = 0; viewMonth = 0;
         saveChatState(); rerender();
         if (r?.notes?.length) notify(r.notes.join('；'));
     };
-    root.querySelector('#ll-cal-add').onclick = () => openNewEventDialog(st, st.worldTime.date, rerender);
+    const nextBtn = root.querySelector('#ll-cal-next');
+    if (nextBtn) nextBtn.onclick = doNextDay;
+    const addBtn = root.querySelector('#ll-cal-add');
+    if (addBtn) addBtn.onclick = () => openNewEventDialog(st, st.worldTime.date, rerender);
+    bindOverflowMenu(root.querySelector('#ll-cal-more'), [
+        { id: 'multi', label: multiMode ? '退出多选' : 'AI 排程', run: () => { multiMode = !multiMode; if (!multiMode) pickedDates.clear(); rerender(); } },
+        { id: 'next', label: '推进一天', run: doNextDay },
+        { id: 'add', label: '新建日程', run: () => openNewEventDialog(st, st.worldTime.date, rerender) },
+    ]);
 
     root.querySelectorAll('.ll-cal-cell[data-ds]').forEach((b) => {
         b.onclick = () => {
@@ -314,22 +397,22 @@ export function renderCalendarApp(root, { rerender, notify }) {
             submitText: '开始排程',
         });
         if (!res) return;
-        planBtn.disabled = true; planBtn.textContent = '排程中…';
-        try {
-            const r = await planDaysWithAI({ dates, focus: res.focus, includeTodos: res.todos !== 'no', replaceAi: res.mode === 'replace' });
-            multiMode = false; pickedDates.clear();
-            if (dates.length === 1) detailDate = dates[0];
-            notify(`已为 ${r.days} 天生成 ${r.addedCount} 项日程`);
-            rerender();
-        } catch (err) {
-            notify(`排程失败：${err.message}`, 'error');
-            planBtn.disabled = false; planBtn.textContent = '开始安排';
-        }
+        enqueuePendingAction('calendar.plan', {
+            dates,
+            focus: res.focus || '',
+            includeTodos: res.todos !== 'no',
+            replaceAi: res.mode === 'replace',
+        }, { chatId: getActiveChatId() });
+        multiMode = false;
+        pickedDates.clear();
+        if (dates.length === 1) detailDate = dates[0];
+        notify('已排入队列，等待正文同步完成后生成');
+        rerender();
     };
 
     const listEl = root.querySelector('#ll-cal-list');
-    if (!monthEvents.length) { listEl.innerHTML = '<div class="ll-empty-sm">本月暂无日程</div>'; return; }
-    monthEvents.forEach((ev) => {
+    if (!listEvents.length) { listEl.innerHTML = `<div class="ll-empty-sm">${compactV ? '当日暂无日程，点上方日期查看' : '本月暂无日程'}</div>`; return; }
+    listEvents.forEach((ev) => {
         const row = document.createElement('div');
         row.className = `ll-card-row ${ev.done ? 'is-done' : ''}`;
         row.style.cursor = 'pointer';
@@ -340,4 +423,12 @@ export function renderCalendarApp(root, { rerender, notify }) {
         bindSoftConfirm(row.querySelector('.ll-btn-danger'), () => { st.calendar = st.calendar.filter((x) => x.id !== ev.id); saveChatState(); rerender(); });
         listEl.appendChild(row);
     });
+    if (compactV && todayEvents.length > 3) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'll-btn-xs ll-cal-day-all';
+        more.textContent = `查看当日全部 ${todayEvents.length} 项 ›`;
+        more.onclick = () => { detailDate = st.worldTime.date; rerender(); };
+        listEl.appendChild(more);
+    }
 }

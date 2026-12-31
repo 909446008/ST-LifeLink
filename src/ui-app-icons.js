@@ -15,10 +15,16 @@ export const APP_ICON_BG = {
     taobao: 'linear-gradient(180deg, #ff962e 0%, #ff4f00 100%)',
     xianyu: 'linear-gradient(180deg, #ffe74c 0%, #ffba00 100%)',
     wallet: 'linear-gradient(180deg, #2b2d36 0%, #14161c 100%)',
+    map: 'linear-gradient(180deg, #7dd3a8 0%, #2f9e74 100%)',
+    ride: 'linear-gradient(180deg, #ffd06b 0%, #f59e0b 100%)',
+    food: 'linear-gradient(180deg, #ff9f7a 0%, #f2603c 100%)',
     settings: 'linear-gradient(180deg, #eceef2 0%, #b4bac5 100%)',
 };
 
 const APP_ICON_SVG = {
+    map: '<path d="M10 12l10-4 18 6 10-4v28l-10 4-18-6-10 4z" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><path d="M20 8v28M38 14v28" stroke="#fff" stroke-width="2" opacity=".8"/><circle cx="29" cy="24" r="3.4" fill="#fff"/>',
+    ride: '<path d="M11 29l3-10a4 4 0 0 1 3.8-2.8h12.4A4 4 0 0 1 34 19l3 10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/><rect x="9" y="27" width="30" height="9" rx="3" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="16" cy="36" r="3.4" fill="#fff"/><circle cx="32" cy="36" r="3.4" fill="#fff"/><path d="M13 23h22" stroke="#fff" stroke-width="2" opacity=".8"/>',
+    food: '<path d="M15 10v12a5 5 0 0 0 10 0V10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M20 10v28M32 10c-3 3-3 8-3 13h6V10zM32 23v15" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
     // 微信：经典双层叠放圆润气泡与双圆点
     wechat: `
         <ellipse cx="19.5" cy="21" rx="11.5" ry="9.5" fill="#ffffff"/>

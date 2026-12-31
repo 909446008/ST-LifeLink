@@ -19,7 +19,27 @@ export const LIFELINK_TASKS = [
     { id: 'storyScan', label: '正楼增量回流扫描', tier: 'lite' },
     { id: 'storyDigest', label: '正楼记忆摘要压缩', tier: 'lite' },
     { id: 'itemAppraise', label: '背包物品参考估价', tier: 'lite' },
+    { id: 'worldProfile', label: '世界观画像识别', tier: 'main' },
 ];
+
+export const WORLDPROFILE_DATA_SOURCES = ['card', 'worldbook', 'opening'];
+export const WORLDPROFILE_DOMAINS = ['era', 'calendar', 'festivals', 'currency', 'priceAnchors', 'appSkin', 'glossary', 'titles', 'tone', 'delivery', 'places'];
+export const WORLDPROFILE_EXISTING_POLICIES = ['overwrite', 'fill-empty', 'skip'];
+
+export function createDefaultWorldProfileSettings() {
+    return {
+        enabled: false, // 总开关「世界观自适应」：默认关，关时回现代默认且画像保留
+        sources: { card: true, worldbook: false, opening: true }, // 数据源：角色卡 / 世界书（默认关）/ 首楼开场白
+        domains: {
+            era: true, calendar: true, festivals: true, currency: true, priceAnchors: true,
+            appSkin: true, glossary: true, titles: true, tone: true, delivery: true, places: true,
+        }, // 应用域逐项勾选
+        existingPolicy: 'fill-empty', // 已有数据策略：overwrite 覆盖 | fill-empty 只补空缺 | skip 放弃
+        maxInputChars: 12000, // 注入提取模型的来源文本总上限
+        worldbookMaxEntries: 20,
+        worldbookMaxChars: 6000,
+    };
+}
 
 export function createDefaultSettings() {
     return {
@@ -39,6 +59,10 @@ export function createDefaultSettings() {
         autoSyncFromStory: true, // 正楼回复完自动单次轻量扫描回流
         autoInjectToStory: true, // 发正楼前自动把小手机新动态注入隐藏提示词
         autoSyncToBubbleSkin: true, // 人物记忆自动反向回传给 ST-BubbleSkin
+        syncRollPolicy: 'ask', // 重 roll 对账策略：ask（默认询问）| auto-revert（自动回退并重扫）| notify（仅提醒）
+        syncScanTimeoutMs: 60000, // 单次正文扫描超时（毫秒）
+        syncPanelVisible: true, // 同步状态胶囊是否显示
+        worldProfile: createDefaultWorldProfileSettings(), // L10 世界观画像（D35）：总开关 / 数据源 / 应用域 / 已有数据策略
         promptDepth: 1, // setExtensionPrompt 注入深度
         defaultCurrency: '¥',
         // 三档模型路由
@@ -154,6 +178,21 @@ export function getSettings() {
     if (!root.danmaku.apps || typeof root.danmaku.apps !== 'object') root.danmaku.apps = deepClone(defs.danmaku.apps);
     for (const [dk, dv] of Object.entries(defs.danmaku.apps)) {
         if (root.danmaku.apps[dk] === undefined) root.danmaku.apps[dk] = dv;
+    }
+    if (!root.worldProfile || typeof root.worldProfile !== 'object' || Array.isArray(root.worldProfile)) {
+        root.worldProfile = createDefaultWorldProfileSettings();
+    } else {
+        const wpDefs = defs.worldProfile;
+        const wp = root.worldProfile;
+        if (!wp.sources || typeof wp.sources !== 'object') wp.sources = deepClone(wpDefs.sources);
+        else for (const k of WORLDPROFILE_DATA_SOURCES) if (wp.sources[k] === undefined) wp.sources[k] = wpDefs.sources[k];
+        if (!wp.domains || typeof wp.domains !== 'object') wp.domains = deepClone(wpDefs.domains);
+        else for (const k of WORLDPROFILE_DOMAINS) if (wp.domains[k] === undefined) wp.domains[k] = wpDefs.domains[k];
+        if (!WORLDPROFILE_EXISTING_POLICIES.includes(wp.existingPolicy)) wp.existingPolicy = wpDefs.existingPolicy;
+        if (wp.enabled === undefined) wp.enabled = false;
+        for (const nk of ['maxInputChars', 'worldbookMaxEntries', 'worldbookMaxChars']) {
+            if (!Number.isFinite(Number(wp[nk])) || Number(wp[nk]) <= 0) wp[nk] = wpDefs[nk];
+        }
     }
     return root;
 }

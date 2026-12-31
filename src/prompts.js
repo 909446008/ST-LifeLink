@@ -97,7 +97,7 @@ function createBaseDefaults() {
         storyScan: [
             {
                 id: 'def_sc_sys', role: 'system', enabled: true,
-                content: '你是剧情手机状态同步引擎。只提取本楼明确发生的增量事件，严格输出单个 JSON：\n{"worldTime":{"date":"","weekday":"","time":""}|null,"contacts":[{"name":"","relation":"","gender":"male|female|unknown","action":"friend_request|friend|discovered","affectionDelta":0}],"messages":[{"peer":"","sender":"user|npc","text":"","amount":0}],"notes":[{"title":"","content":"","isTodo":true}],"calendar":[{"date":"","time":"","title":"","relatedName":""}],"backpack":[{"name":"","qtyDelta":1,"desc":"","estimatedPrice":50}],"charUpdates":[{"name":"","identity":"","appearance":"","outfit":"","personality":"","relationship":"","gender":"male|female|unknown"}]}',
+                content: '你是剧情手机状态同步引擎。只提取本楼明确发生的增量事件，严格输出单个 JSON：\n{"worldTime":{"date":"","weekday":"","time":""}|null,"wallet":{"delta":0,"currency":"","reason":""}|null,"contacts":[{"name":"","relation":"","gender":"male|female|unknown","action":"friend_request|friend|discovered","affectionDelta":0}],"messages":[{"peer":"","sender":"user|npc","text":"","amount":0}],"notes":[{"title":"","content":"","isTodo":true}],"calendar":[{"date":"","time":"","title":"","relatedName":"","noteId":""}],"backpack":[{"name":"","qtyDelta":1,"desc":"","estimatedPrice":50}],"charUpdates":[{"name":"","identity":"","appearance":"","outfit":"","personality":"","relationship":"","gender":"male|female|unknown"}],"geo":{"placeId":""}}',
             },
             { id: 'def_sc_usr', role: 'user', enabled: true, content: '当前用户：{{user}}\n剧情时钟：{{time}}\n货币：{{currency}}\n\n【本楼正文】\n{{floorText}}' },
         ],

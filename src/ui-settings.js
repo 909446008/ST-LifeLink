@@ -2,7 +2,8 @@
  * ST-LifeLink · 设置页（5 段清爽子页签：通用 / 模型 / 生图 / 提示词 / 语音与同步，零 window.prompt）
  */
 
-import { escapeHtml, bindSoftConfirm, detectRealDeviceType } from './utils.js';
+import { escapeHtml, bindSoftConfirm } from './utils.js';
+import { detectDeviceClass, readSharedFormFactor, resolveFormFactor } from './form-factor.js';
 import { applyLifeLinkTheme } from './theme.js';
 import { getSettings, saveSettings, LIFELINK_TASKS, addLocalAiProfile, deleteLocalAiProfile, exportLifeLinkSettings, importLifeLinkSettings } from './settings.js';
 import { getChatState, createEmptyChatState, triggerSessionResetHooks } from './storage.js';
@@ -15,10 +16,44 @@ import { getMediaCacheStats, clearAllMediaBlobs } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
 import { renderPromptsSettingsPane } from './ui-settings-prompts.js';
 import { renderEcoSettingsPane } from './ui-settings-eco.js';
+import { renderWorldSettingsPane } from './ui-settings-world.js';
+import { refreshSyncPanel } from './ui-sync-panel.js';
 import { enhanceCustomSelects } from './ui-select.js';
 
 let activeSettingsTab = 'general'; // general | model | eco | image | prompts | voice
 let liveSaveTimer = null;
+
+const DEVICE_LABEL = Object.freeze({ phone: '手机', tablet: '平板', desktop: '电脑' });
+const MODE_LABEL = Object.freeze({ auto: '自动', phone: '手机', tablet: '平板', desktop: '电脑' });
+const MODE_RANK = Object.freeze({ phone: 0, tablet: 1, desktop: 2 });
+const MODE_OPTIONS = Object.freeze(['auto', 'phone', 'tablet', 'desktop']);
+
+function readSettingsFormFactor() {
+    const shared = readSharedFormFactor();
+    let deviceClass = 'desktop';
+    if (shared && typeof shared.detectDeviceClass === 'function') {
+        try { deviceClass = shared.detectDeviceClass(window); } catch { deviceClass = detectDeviceClass(window); }
+    } else {
+        deviceClass = detectDeviceClass(window);
+    }
+    if (!Object.prototype.hasOwnProperty.call(MODE_RANK, deviceClass)) deviceClass = 'desktop';
+    const overlay = typeof document !== 'undefined' ? document.getElementById('ll-overlay') : null;
+    const containerWidth = Number(overlay?.clientWidth) || Number(window.innerWidth) || 1280;
+    let tier = resolveFormFactor({ deviceClass, containerWidth }).tier;
+    if (deviceClass === 'tablet' && tier === 'phone') tier = 'tablet';
+    return { deviceClass, containerWidth, tier };
+}
+
+function effectiveModeOf(deviceClass, tier, s) {
+    const tierSafe = deviceClass === 'tablet' && tier === 'phone' ? 'tablet' : tier;
+    if (s.lockDeviceMode) return tierSafe;
+    const pref = s.shellMode || 'auto';
+    if (Object.prototype.hasOwnProperty.call(MODE_RANK, pref)) {
+        const rank = Math.min(MODE_RANK[pref], MODE_RANK[tierSafe]);
+        return rank === 2 ? 'desktop' : rank === 1 ? 'tablet' : 'phone';
+    }
+    return tierSafe;
+}
 
 function bindLiveField(el, applyFn) {
     if (!el) return;
@@ -34,7 +69,7 @@ function bindLiveField(el, applyFn) {
     });
 }
 
-export function renderSettingsApp(root, { rerender, notify }) {
+export function renderSettingsApp(root, { rerender, notify, onShellModeChanged }) {
     const prevBodyScroll = root.querySelector('#ll-set-body')?.scrollTop || 0;
     const s = getSettings();
     root.innerHTML = `
@@ -43,27 +78,62 @@ export function renderSettingsApp(root, { rerender, notify }) {
                 <button type="button" class="${activeSettingsTab === 'general' ? 'active' : ''}" data-st="general">通用</button>
                 <button type="button" class="${activeSettingsTab === 'model' ? 'active' : ''}" data-st="model">模型</button>
                 <button type="button" class="${activeSettingsTab === 'eco' ? 'active' : ''}" data-st="eco">生态</button>
+                <button type="button" class="${activeSettingsTab === 'world' ? 'active' : ''}" data-st="world">世界观</button>
                 <button type="button" class="${activeSettingsTab === 'image' ? 'active' : ''}" data-st="image">生图</button>
                 <button type="button" class="${activeSettingsTab === 'prompts' ? 'active' : ''}" data-st="prompts">提示词</button>
                 <button type="button" class="${activeSettingsTab === 'voice' ? 'active' : ''}" data-st="voice">语音与同步</button>
+                <div class="ll-set-nav-foot" id="ll-set-nav-foot"></div>
             </div>
             <div class="ll-pane" id="ll-set-body"></div>
         </div>
     `;
     root.querySelectorAll('[data-st]').forEach((b) => {
-        b.onclick = () => { activeSettingsTab = b.dataset.st; renderSettingsApp(root, { rerender, notify }); };
+        b.onclick = () => { activeSettingsTab = b.dataset.st; renderSettingsApp(root, { rerender, notify, onShellModeChanged }); };
     });
+    {
+        const nf = root.querySelector('#ll-set-nav-foot');
+        if (nf) {
+            const nff = readSettingsFormFactor();
+            const navEff = effectiveModeOf(nff.deviceClass, nff.tier, s);
+            const navTag = s.lockDeviceMode ? '已锁定' : (s.shellMode && s.shellMode !== 'auto' ? '预览' : '自动');
+            nf.textContent = `形态：${MODE_LABEL[navEff] || '电脑'}（${navTag}）`;
+        }
+    }
     const body = root.querySelector('#ll-set-body');
     const localRerender = () => {
         const keepTop = body.scrollTop;
-        renderSettingsApp(root, { rerender, notify });
+        renderSettingsApp(root, { rerender, notify, onShellModeChanged });
         const nextBody = root.querySelector('#ll-set-body');
         if (nextBody && keepTop > 0) nextBody.scrollTop = keepTop;
     };
     if (prevBodyScroll > 0) requestAnimationFrame(() => { body.scrollTop = prevBodyScroll; });
 
     if (activeSettingsTab === 'general') {
-        const devLabel = { phone: '手机', tablet: '平板', desktop: '电脑' }[detectRealDeviceType()] || '电脑';
+        const ff = readSettingsFormFactor();
+        const devLabel = DEVICE_LABEL[ff.deviceClass] || '电脑';
+        const effectiveMode = effectiveModeOf(ff.deviceClass, ff.tier, s);
+        const effLabel = MODE_LABEL[effectiveMode] || '电脑';
+        const devRank = MODE_RANK[ff.deviceClass];
+        const rankToMode = (r) => (r === 2 ? 'desktop' : r === 1 ? 'tablet' : 'phone');
+        const rawPref = MODE_OPTIONS.includes(s.shellMode) ? s.shellMode : 'auto';
+        const curPref = s.lockDeviceMode ? 'auto'
+            : rawPref === 'auto' ? 'auto' : rankToMode(Math.min(MODE_RANK[rawPref], MODE_RANK[ff.tier]));
+        const modeButtonsHtml = MODE_OPTIONS.map((opt) => {
+            const need = opt === 'auto' ? -1 : MODE_RANK[opt];
+            const overDevice = need > devRank;
+            const locked = Boolean(s.lockDeviceMode) && opt !== 'auto';
+            const disabled = overDevice || locked;
+            const active = opt === curPref;
+            const title = overDevice ? `当前设备上限为${devLabel}，不可选择${MODE_LABEL[opt]}`
+                : locked ? '已锁定为当前设备形态' : '';
+            return `<button type="button" class="${active ? 'active' : ''}" data-sm="${opt}" ${disabled ? 'disabled' : ''}${title ? ` title="${escapeHtml(title)}"` : ''}>${MODE_LABEL[opt]}</button>`;
+        }).join('');
+        const ffNote = ff.deviceClass === 'desktop'
+            ? '形态由设备与面板宽度自动判定（电脑 / 平板 / 手机），面板变窄会自动降档，无需手动设置。以下选项仅用于预览与排查。'
+            : ff.deviceClass === 'tablet'
+                ? '当前设备上限为平板，可选自动、手机、平板，更高档位不可用；面板变窄会自动降档。以下选项仅用于预览与排查。'
+                : '当前设备上限为手机，仅可使用手机形态，更高档位不可用。以下选项仅用于预览与排查。';
+        const lockNote = s.lockDeviceMode ? '已锁定为当前设备形态：忽略手动选项，按设备上限与面板宽度自动切换。' : '';
         const bridged = hasBubbleBridge();
         const b = bridged ? getBubbleBridge() : null;
         const charCount = bridged ? (b?.listCharacters?.()?.length || 0) : 0;
@@ -74,28 +144,42 @@ export function renderSettingsApp(root, { rerender, notify }) {
         if ((s.ttsMode || 'bridge') === 'bridge' && b?.tts?.isReady?.()) linkTags.push('语音');
         const linkBarHtml = bridged
             ? `<div class="ll-link-bar is-on"><span class="ll-link-main"><i class="ll-link-dot"></i>BubbleSkin</span><span class="ll-link-tags">${linkTags.map((t) => `<span class="ll-link-tag">${escapeHtml(t)}</span>`).join('') || '<span class="ll-link-tag">已连接</span>'}</span></div>`
-            : `<div class="ll-link-bar"><span class="ll-link-main"><i class="ll-link-dot"></i>独立模式</span><span class="ll-link-tags"><span class="ll-link-tag">${devLabel}</span></span></div>`;
+            : `<div class="ll-link-bar"><span class="ll-link-main"><i class="ll-link-dot"></i>独立模式</span><span class="ll-link-tags"><span class="ll-link-tag">未连接 BubbleSkin</span></span></div>`;
+
+        const appearanceFields = [
+            bridged ? `<div class="ll-field"><span>外观同步</span><div class="ll-seg" id="ll-g-fbt" style="grid-template-columns:1fr 1fr;"><button type="button" class="${followBs ? 'active' : ''}" data-fb="1">跟随 BubbleSkin</button><button type="button" class="${!followBs ? 'active' : ''}" data-fb="0">独立设置</button></div></div>` : '',
+            !followBs ? `<div class="ll-field"><span>皮肤主题</span><div class="ll-seg" id="ll-g-skin" style="grid-template-columns:1fr 1fr;"><button type="button" class="${(s.panelSkinMode || 'host') !== 'builtin' ? 'active' : ''}" data-sk="host">跟随酒馆</button><button type="button" class="${s.panelSkinMode === 'builtin' ? 'active' : ''}" data-sk="builtin">内置主题</button></div></div>` : '',
+            bridged ? `<div class="ll-field"><span>聊天气泡</span><div class="ll-seg" id="ll-g-bbl" style="grid-template-columns:1fr 1fr;"><button type="button" class="${s.chatBubbleTheme === 'bubbleskin' ? 'active' : ''}" data-bb="bubbleskin">气泡皮肤</button><button type="button" class="${s.chatBubbleTheme === 'native' ? 'active' : ''}" data-bb="native">原生简洁</button></div></div>` : '',
+        ].filter(Boolean).join('');
 
         body.innerHTML = `
             ${linkBarHtml}
+            ${appearanceFields ? `<div class="ll-card-col ll-form-grid"><b>外观</b>${appearanceFields}</div>` : ''}
             <div class="ll-card-col ll-form-grid">
-                <div class="ll-pane-head"><b>界面外观</b><span class="ll-chip">${devLabel}</span></div>
-                ${bridged ? `
-                    <div class="ll-field"><span>外观同步</span><div class="ll-seg" id="ll-g-fbt" style="grid-template-columns:1fr 1fr;"><button type="button" class="${followBs ? 'active' : ''}" data-fb="1">跟随 BubbleSkin</button><button type="button" class="${!followBs ? 'active' : ''}" data-fb="0">独立设置</button></div></div>
-                ` : ''}
-                ${!followBs ? `
-                    <div class="ll-field"><span>皮肤主题</span><div class="ll-seg" id="ll-g-skin" style="grid-template-columns:1fr 1fr;"><button type="button" class="${(s.panelSkinMode || 'host') !== 'builtin' ? 'active' : ''}" data-sk="host">跟随酒馆</button><button type="button" class="${s.panelSkinMode === 'builtin' ? 'active' : ''}" data-sk="builtin">内置主题</button></div></div>
-                ` : ''}
-                ${bridged ? `
-                    <div class="ll-field"><span>聊天气泡</span><div class="ll-seg" id="ll-g-bbl" style="grid-template-columns:1fr 1fr;"><button type="button" class="${s.chatBubbleTheme === 'bubbleskin' ? 'active' : ''}" data-bb="bubbleskin">气泡皮肤</button><button type="button" class="${s.chatBubbleTheme === 'native' ? 'active' : ''}" data-bb="native">原生简洁</button></div></div>
-                ` : ''}
-                <label class="ll-chk"><input type="checkbox" id="ll-g-lockdev" ${s.lockDeviceMode ? 'checked' : ''}/> 锁定当前设备形态</label>
+                <b>入口与通知</b>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-fab" ${s.fabVisible !== false ? 'checked' : ''}/> 显示悬浮球入口</label>
                 <label class="ll-chk"><input type="checkbox" id="ll-g-notif" ${s.enableNotifications ? 'checked' : ''}/> 顶部轻通知横幅</label>
             </div>
+            <details class="ll-adv" id="ll-g-adv">
+                <summary class="ll-adv-sum"><span>高级 · 形态与诊断</span><b class="ll-adv-cur" id="ll-g-ff-effective">${escapeHtml(effLabel)}</b></summary>
+                <div class="ll-adv-body">
+                    <div class="ll-ff-inline">
+                        <span>设备上限 <b id="ll-g-ff-device">${escapeHtml(devLabel)}</b></span>
+                        <span>当前形态 <b>${escapeHtml(effLabel)}</b></span>
+                        <span>面板宽度 <b id="ll-g-ff-width">${Math.round(ff.containerWidth)} px</b></span>
+                    </div>
+                    <div class="ll-ff-note" id="ll-g-ff-note">${escapeHtml(ffNote)}</div>
+                    <div class="ll-field">
+                        <span>预览形态</span>
+                        <div class="ll-seg ll-seg-quad" id="ll-g-mode" role="group" aria-label="预览形态">${modeButtonsHtml}</div>
+                    </div>
+                    ${lockNote ? `<div class="ll-ff-note" id="ll-g-ff-locknote">${escapeHtml(lockNote)}</div>` : ''}
+                    <label class="ll-chk"><input type="checkbox" id="ll-g-lockdev" ${s.lockDeviceMode ? 'checked' : ''}/> 锁定为当前设备形态</label>
+                </div>
+            </details>
             <div class="ll-card-col">
                 <b>配置与数据</b>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <div class="ll-btn-row">
                     <button type="button" class="ll-btn-xs" id="ll-s-imp">导入配置</button>
                     <button type="button" class="ll-btn-xs" id="ll-s-exp">导出配置</button>
                     <button type="button" class="ll-btn-xs" id="ll-s-resetpos">重置窗口尺寸</button>
@@ -120,7 +204,24 @@ export function renderSettingsApp(root, { rerender, notify }) {
             };
         });
         body.querySelectorAll('#ll-g-bbl button').forEach((b) => { b.onclick = () => { s.chatBubbleTheme = b.dataset.bb; saveSettings(); localRerender(); }; });
-        body.querySelector('#ll-g-lockdev').onchange = (e) => { s.lockDeviceMode = e.target.checked; if (s.lockDeviceMode) s.shellMode = 'auto'; saveSettings(); rerender(); };
+        const applyShellPref = () => {
+            s.shellBounds = null;
+            saveSettings();
+            if (typeof onShellModeChanged === 'function') onShellModeChanged();
+            else rerender();
+        };
+        body.querySelectorAll('#ll-g-mode button').forEach((b) => {
+            if (b.disabled) return;
+            b.onclick = () => {
+                s.shellMode = b.dataset.sm;
+                applyShellPref();
+            };
+        });
+        body.querySelector('#ll-g-lockdev').onchange = (e) => {
+            s.lockDeviceMode = e.target.checked;
+            if (s.lockDeviceMode) s.shellMode = 'auto';
+            applyShellPref();
+        };
         body.querySelector('#ll-g-fab').onchange = (e) => {
             s.fabVisible = e.target.checked;
             saveSettings();
@@ -166,6 +267,11 @@ export function renderSettingsApp(root, { rerender, notify }) {
         return;
     }
 
+    if (activeSettingsTab === 'world') {
+        renderWorldSettingsPane(body, { notify, localRerender });
+        return;
+    }
+
     if (activeSettingsTab === 'model') {
         const choices = listAvailableModelChoices();
         const optsHtml = (cur) => choices.map((c) => `<option value="${escapeHtml(c.value)}" ${c.value === cur ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('');
@@ -203,14 +309,13 @@ export function renderSettingsApp(root, { rerender, notify }) {
             localBox.innerHTML = '<div class="ll-empty-sm">暂无独立方案，默认复用 BubbleSkin 模型池</div>';
         } else {
             s.localAiProfiles.forEach((p) => {
-                const card = document.createElement('div'); card.className = 'll-card-col ll-form-grid';
-                card.style.background = 'var(--ll-sub)';
+                const card = document.createElement('div'); card.className = 'll-card-col ll-form-grid ll-subcard';
                 card.innerHTML = `
                     <div class="ll-pane-head">
-                        <input class="ll-input" data-f="name" value="${escapeHtml(p.name)}" style="max-width:160px; padding:4px 8px;" />
-                        <div style="display:flex; gap:5px;">
+                        <input class="ll-input ll-input-inline" data-f="name" value="${escapeHtml(p.name)}" />
+                        <div class="ll-btn-row">
                             <button type="button" class="ll-btn-xs" data-a="fetch">获取模型</button>
-                            <button type="button" class="ll-btn-xs ll-btn-pri" data-a="test">测试连接</button>
+                            <button type="button" class="ll-btn-xs" data-a="test">测试连接</button>
                             <button type="button" class="ll-btn-xs ll-btn-danger" data-a="del">删除</button>
                         </div>
                     </div>
@@ -339,6 +444,12 @@ export function renderSettingsApp(root, { rerender, notify }) {
             <label class="ll-chk"><input type="checkbox" id="ll-s-pushbs" ${s.autoSyncToBubbleSkin ? 'checked' : ''}/> 人物记忆自动回传 BubbleSkin</label>
             <label class="ll-chk"><input type="checkbox" id="ll-s-mvu-write" ${s.mvuAllowDirectWrite ? 'checked' : ''}/> 允许直写余额路径（默认软回写）</label>
             <div style="display:flex; gap:6px;"><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-s-scan-now">扫描最新楼层</button><button type="button" class="ll-btn-xs" id="ll-s-mvu-now">同步 MVU</button></div>
+            <div class="ll-field"><span>重 Roll 对账</span><div class="ll-seg" id="ll-s-rollpol" style="grid-template-columns:repeat(3,1fr);">
+                <button type="button" class="${(s.syncRollPolicy || 'ask') === 'ask' ? 'active' : ''}" data-rp="ask">每次询问</button>
+                <button type="button" class="${s.syncRollPolicy === 'auto-revert' ? 'active' : ''}" data-rp="auto-revert">自动回退并重扫</button>
+                <button type="button" class="${s.syncRollPolicy === 'notify' ? 'active' : ''}" data-rp="notify">只提醒，不处理</button>
+            </div></div>
+            <label class="ll-chk"><input type="checkbox" id="ll-s-syncpill" ${s.syncPanelVisible !== false ? 'checked' : ''}/> 显示同步状态与对账入口</label>
             ${[['money', '余额路径', mvu.detected?.money], ['backpack', '背包路径', mvu.detected?.backpack], ['affectionRoot', '好感路径', mvu.detected?.affectionRoot]].map(([k, lb, av]) => `<div class="ll-field"><span>${lb}</span><input class="ll-input ll-mvu-in" data-k="${k}" placeholder="${escapeHtml(av || '自动探测')}" value="${escapeHtml(s.mvuPathOverrides?.[k] || '')}" /></div>`).join('')}
         </div>
     `;
@@ -379,5 +490,17 @@ export function renderSettingsApp(root, { rerender, notify }) {
         finally { b.disabled = false; b.textContent = '扫描最新楼层'; }
     };
     body.querySelector('#ll-s-mvu-now').onclick = () => { const r = syncFromMvuToLifeLink(); notify(r.synced ? `MVU 同步 ${r.changes} 项` : '未检测到 MVU 变量'); localRerender(); };
+    body.querySelectorAll('#ll-s-rollpol button').forEach((b) => {
+        b.onclick = () => {
+            s.syncRollPolicy = b.dataset.rp;
+            saveSettings();
+            localRerender();
+        };
+    });
+    body.querySelector('#ll-s-syncpill').onchange = (e) => {
+        s.syncPanelVisible = e.target.checked;
+        saveSettings();
+        try { refreshSyncPanel(); } catch { /* ignore */ }
+    };
     body.querySelectorAll('.ll-mvu-in').forEach((inp) => { bindLiveField(inp, (v) => { s.mvuPathOverrides[inp.dataset.k] = v.trim(); }); });
 }

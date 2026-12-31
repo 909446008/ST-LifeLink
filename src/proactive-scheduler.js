@@ -6,7 +6,9 @@
 
 import { getSettings } from './settings.js';
 import { getChatState } from './storage.js';
+import { getActiveChatId } from './utils.js';
 import { runProactiveAppAction } from './life-engine.js';
+import { enqueuePendingAction, registerActionHandler, isGateOpen } from './sync-gate.js';
 
 const APP_KEYS = ['wechat', 'quest', 'moments', 'community', 'commerce'];
 const lastRunAt = {};
@@ -65,27 +67,58 @@ function checkGuards(appKey, { ignoreGuards = false } = {}) {
     return { ok: true };
 }
 
+function collectMessageIds() {
+    const ids = [];
+    const st = getChatState();
+    for (const list of Object.values(st.chats || {})) {
+        for (const m of (list || [])) if (m?.id) ids.push(m.id);
+    }
+    return ids;
+}
+
 async function executeAppPush(appKey) {
     if (running) return null;
-    running = true;
-    try {
-        const res = await runProactiveAppAction(appKey);
-        lastRunAt[appKey] = Date.now();
-        if (res) {
-            notifyHandler?.(res);
-            rerenderHandler?.();
-        }
-        return res;
-    } catch {
-        return null;
-    } finally {
-        running = false;
-    }
+    // 派生动作走闸门：等本会话扫描队列排空且无未确认重 roll 后才出队；结果由 handler 应用并通知
+    const st = getChatState();
+    const busy = (st.pendingActions || []).some((a) => a && a.type === 'proactive' && (a.status === 'queued' || a.status === 'running'));
+    if (busy) return null;
+    // 主动类：用户没在等，扫描进行中直接跳过本次，等下一次定时器；不占队列
+    enqueuePendingAction('proactive', { appKey }, { chatId: getActiveChatId(), waitGate: 'skip' });
+    return null;
 }
+
+registerActionHandler('proactive', {
+    mode: 'inline',
+    async prepare(action) {
+        const appKey = String(action.payload?.appKey || '');
+        if (!appKey) throw new Error('缺少主动事件类型');
+        if (running) throw new Error('主动事件正在执行');
+        running = true;
+        try {
+            const beforeIds = collectMessageIds();
+            const res = await runProactiveAppAction(appKey);
+            lastRunAt[appKey] = Date.now();
+            const produced = collectMessageIds().filter((id) => !beforeIds.includes(id));
+            return { res, producedMessageIds: produced };
+        } finally {
+            running = false;
+        }
+    },
+    async apply(action, prepared) {
+        const res = prepared?.res;
+        if (res) {
+            try { notifyHandler?.(res); } catch { /* ignore */ }
+            try { rerenderHandler?.(); } catch { /* ignore */ }
+        }
+        return { result: res || null, producedMessageIds: prepared?.producedMessageIds || [] };
+    },
+});
 
 export async function triggerStoryDrivenProactive() {
     const p = getSettings().proactive;
     if (!p?.enabled) return null;
+    // 只能在滚动队列排空且状态追到最新楼之后触发
+    if (!isGateOpen(getActiveChatId())) return null;
     const eligible = APP_KEYS.filter((k) => {
         const pol = resolveEffectiveAppPolicy(k);
         return (pol.mode === 'story' || pol.mode === 'timed') && checkGuards(k).ok;

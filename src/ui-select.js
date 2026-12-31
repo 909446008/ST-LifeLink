@@ -107,7 +107,7 @@ function openPortalMenu(sel, triggerBtn) {
 
 export function enhanceCustomSelects(root) {
     if (!root || typeof document === 'undefined') return;
-    root.querySelectorAll('select.ll-select').forEach((sel) => {
+    root.querySelectorAll('select.ll-select, select.ll-wp-select').forEach((sel) => {
         if (sel.dataset.llCselDone === '1') return;
         sel.dataset.llCselDone = '1';
         const wrap = document.createElement('div');

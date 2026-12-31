@@ -40,8 +40,19 @@ export function createEmptyChatState() {
         notes: [], // { id, title, content, isTodo, done, updatedAt, source }
         stickers: [], // { id, ref, originCharacter, mood, caption, savedAt }
         memoryBook: {}, // norm -> { name, identity, appearance, outfit, personality, relationship, extra, updatedAt }
-        pendingEvents: [], // { id, type, summary, mvuHint, createdAt, synced }
+        pendingEvents: [], // { id, type, summary, mvuHint, createdAt, synced, floorKey?, idx?, suspect?, tombstone?, voidReason? }
         lastScannedFloor: -1,
+        // D34 / D36 / D37：正文同步账本、差异日志、状态、派生动作闸门与对账清单
+        rev: 0,
+        scanLedger: {}, // floorKey -> { idx, msgId, swipeId, textHash, userHash?, changes?, updatedAt }
+        syncJournal: [], // { id, floorKey, idx, hash, worldAt, changes: [{ path, op, id, before, after, cat?, label? }] }
+        syncMeta: { lastSyncedIdx: -1, lastSyncedAt: 0, lastError: '' },
+        pendingActions: [], // { id, type, payload, baseRev, createdAt, status, attempts, reruns, error, staleVersion, chatId }
+        syncAnomalies: [], // { id, floorKey, type, field, current, proposed, status, createdAt }
+        syncTombstones: [], // { id, floorKey, idx, kind, refId, reason, createdAt }
+        // L10 世界观画像（D35）：画像本体与缓存键元信息；默认 null（未识别）
+        worldProfile: null, // 规范化后的 worldProfile 对象；总开关关时保留不删
+        worldProfileMeta: null, // { cacheKey, openingId, extractedAt, source('ai'|'manual'|'preset'), stale }
     };
     if (curChar) {
         state.contacts.push({
@@ -85,13 +96,27 @@ export function getChatState(chatId = '') {
     if (!st.tieba || typeof st.tieba !== 'object') st.tieba = { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] };
     if (!st.douyin || typeof st.douyin !== 'object') st.douyin = { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } };
     if (!st.dayMeta || typeof st.dayMeta !== 'object') st.dayMeta = {};
+    if (!st.scanLedger || typeof st.scanLedger !== 'object' || Array.isArray(st.scanLedger)) st.scanLedger = {};
+    if (!Array.isArray(st.syncJournal)) st.syncJournal = [];
+    if (!st.syncMeta || typeof st.syncMeta !== 'object') st.syncMeta = { lastSyncedIdx: -1, lastSyncedAt: 0, lastError: '' };
+    if (!Array.isArray(st.pendingActions)) st.pendingActions = [];
+    if (!Array.isArray(st.syncAnomalies)) st.syncAnomalies = [];
+    if (!Array.isArray(st.syncTombstones)) st.syncTombstones = [];
+    if (st.worldProfile === undefined) st.worldProfile = null;
+    if (st.worldProfileMeta === undefined || (st.worldProfileMeta !== null && typeof st.worldProfileMeta !== 'object')) st.worldProfileMeta = null;
+    st.rev = Number(st.rev) || 0;
+    if (st.lastScannedFloor === undefined || st.lastScannedFloor === null) st.lastScannedFloor = -1;
     ensureWorldTimeSource(st);
     refreshLiveWorldTime(st);
     st.updatedAt = Date.now();
     return st;
 }
 
-export function saveChatState() {
+export function saveChatState(chatId = '') {
+    const s = getSettings();
+    const id = chatId || getActiveChatId();
+    const st = s.chatsByKey?.[id];
+    if (st) st.rev = (Number(st.rev) || 0) + 1;
     saveSettings();
 }
 
@@ -121,12 +146,15 @@ export function upsertContact(partial = {}, chatId = '') {
     for (const k of ['name', 'alias', 'gender', 'relation', 'note', 'avatarRef', 'status']) {
         if (partial[k] !== undefined && partial[k] !== '') c[k] = partial[k];
     }
-    if (Number.isFinite(Number(partial.affection))) c.affection = Math.max(0, Math.min(100, Number(partial.affection)));
+    if (Number.isFinite(Number(partial.affection))) {
+        c.affection = Math.max(0, Math.min(100, Number(partial.affection)));
+        if (partial.manual) markManualField(st, 'contact:' + c.norm + ':affection');
+    }
     if (partial.moodAvatars && typeof partial.moodAvatars === 'object') {
         c.moodAvatars = { ...(c.moodAvatars || {}), ...partial.moodAvatars };
     }
     c.updatedAt = Date.now();
-    saveChatState();
+    saveChatState(chatId);
     return c;
 }
 
@@ -170,13 +198,36 @@ export function appendChatMessage(norm, msg, chatId = '') {
         card: msg.card || null, // share_card | pay_request 分享/代付卡片载荷
         time: msg.time || st.worldTime.time || '12:00',
         unread: Boolean(msg.unread),
+        source: msg.source || '',
+        floorKey: msg.floorKey || '',
+        tombstone: Boolean(msg.tombstone),
+        voidReason: msg.voidReason || '',
     };
     st.chats[key].push(item);
     if (st.chats[key].length > 160) st.chats[key] = st.chats[key].slice(-160);
-    saveChatState();
+    saveChatState(chatId);
     return item;
 }
 
+/**
+ * 手动字段保护：用户手动改过的字段在 10 分钟内不被正文扫描 / MVU 覆盖，AI 的建议进对账清单
+ * 记录在 chatState.manualLocks = { 'wallet.balance': ts, 'contact:<norm>:affection': ts }
+ */
+const MANUAL_LOCK_MS = 10 * 60 * 1000;
+export function markManualField(st, key) {
+    if (!st || !key) return;
+    if (!st.manualLocks || typeof st.manualLocks !== 'object') st.manualLocks = {};
+    st.manualLocks[key] = Date.now();
+}
+export function isManualLocked(st, key) {
+    const ts = Number(st?.manualLocks?.[key] || 0);
+    if (!ts) return false;
+    if (Date.now() - ts > MANUAL_LOCK_MS) {
+        try { delete st.manualLocks[key]; } catch { /* ignore */ }
+        return false;
+    }
+    return true;
+}
 export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chatId = '' } = {}) {
     const st = getChatState(chatId);
     const d = Number(delta) || 0;
@@ -184,6 +235,7 @@ export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chat
     if (d < 0 && next < 0) return { ok: false, error: '零钱余额不足' };
     st.wallet.balance = next;
     st.wallet.initialized = true;
+    if (source === 'manual') markManualField(st, 'wallet.balance');
     st.wallet.ledger.unshift({
         id: uid('tx'),
         delta: d,
@@ -194,7 +246,7 @@ export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chat
         source,
     });
     if (st.wallet.ledger.length > 120) st.wallet.ledger = st.wallet.ledger.slice(0, 120);
-    saveChatState();
+    saveChatState(chatId);
     return { ok: true, balance: next };
 }
 
@@ -226,7 +278,7 @@ export function upsertBackpackItem(item = {}, chatId = '') {
         };
         st.backpack.unshift(found);
     }
-    saveChatState();
+    saveChatState(chatId);
     return found;
 }
 
@@ -249,11 +301,11 @@ export function saveStickerToCollection(sticker = {}, chatId = '') {
     };
     st.stickers.unshift(entry);
     if (st.stickers.length > 80) st.stickers = st.stickers.slice(0, 80);
-    saveChatState();
+    saveChatState(chatId);
     return entry;
 }
 
-export function recordPendingStoryEvent(summary, { type = 'general', tier = 'core', mvuHint = '', chatId = '' } = {}) {
+export function recordPendingStoryEvent(summary, { type = 'general', tier = 'core', mvuHint = '', chatId = '', floorKey = '', idx = null } = {}) {
     const st = getChatState(chatId);
     const clean = String(summary || '').trim();
     if (!clean) return null;
@@ -265,10 +317,15 @@ export function recordPendingStoryEvent(summary, { type = 'general', tier = 'cor
         mvuHint: String(mvuHint || '').trim(),
         createdAt: Date.now(),
         synced: false,
+        floorKey: floorKey ? String(floorKey) : '',
+        idx: Number.isFinite(Number(idx)) && idx !== null ? Number(idx) : null,
+        suspect: false,
+        tombstone: false,
+        voidReason: '',
     };
     st.pendingEvents.push(ev);
     if (st.pendingEvents.length > 60) st.pendingEvents = st.pendingEvents.slice(-60);
-    saveChatState();
+    saveChatState(chatId);
     return ev;
 }
 
