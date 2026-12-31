@@ -27,8 +27,33 @@ function getReg() {
     return r;
 }
 
-function persist() {
+function flushMirrorPersist() {
+    if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
+    if (!persistDirty) return;
+    persistDirty = false;
     try { saveSettings(); } catch { /* 不阻塞镜像流程 */ }
+}
+
+let persistTimer = null;
+let persistDirty = false;
+
+// 登记写放大节流：批量出图时合并为一次持久化，页面隐藏/关闭前兜底 flush
+function persist() {
+    persistDirty = true;
+    if (persistTimer) return;
+    persistTimer = setTimeout(() => {
+        persistTimer = null;
+        flushMirrorPersist();
+    }, 800);
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', flushMirrorPersist);
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') flushMirrorPersist();
+    });
 }
 
 export function markMirrored(key, name) {
