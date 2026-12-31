@@ -148,7 +148,6 @@ export function upsertContact(partial = {}, chatId = '') {
     }
     if (Number.isFinite(Number(partial.affection))) {
         c.affection = Math.max(0, Math.min(100, Number(partial.affection)));
-        if (partial.manual) markManualField(st, 'contact:' + c.norm + ':affection');
     }
     if (partial.moodAvatars && typeof partial.moodAvatars === 'object') {
         c.moodAvatars = { ...(c.moodAvatars || {}), ...partial.moodAvatars };
@@ -209,25 +208,6 @@ export function appendChatMessage(norm, msg, chatId = '') {
     return item;
 }
 
-/**
- * 手动字段保护：用户手动改过的字段在 10 分钟内不被正文扫描 / MVU 覆盖，AI 的建议进对账清单
- * 记录在 chatState.manualLocks = { 'wallet.balance': ts, 'contact:<norm>:affection': ts }
- */
-const MANUAL_LOCK_MS = 10 * 60 * 1000;
-export function markManualField(st, key) {
-    if (!st || !key) return;
-    if (!st.manualLocks || typeof st.manualLocks !== 'object') st.manualLocks = {};
-    st.manualLocks[key] = Date.now();
-}
-export function isManualLocked(st, key) {
-    const ts = Number(st?.manualLocks?.[key] || 0);
-    if (!ts) return false;
-    if (Date.now() - ts > MANUAL_LOCK_MS) {
-        try { delete st.manualLocks[key]; } catch { /* ignore */ }
-        return false;
-    }
-    return true;
-}
 export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chatId = '' } = {}) {
     const st = getChatState(chatId);
     const d = Number(delta) || 0;
@@ -235,7 +215,6 @@ export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chat
     if (d < 0 && next < 0) return { ok: false, error: '零钱余额不足' };
     st.wallet.balance = next;
     st.wallet.initialized = true;
-    if (source === 'manual') markManualField(st, 'wallet.balance');
     st.wallet.ledger.unshift({
         id: uid('tx'),
         delta: d,
