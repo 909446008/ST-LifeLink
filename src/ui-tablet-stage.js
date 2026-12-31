@@ -114,7 +114,9 @@ export function renderTabletAppStage(stage, { activeApp, apps, unread, appIconHt
                             ${apps.map((a) => `
                                 <div class="ll-ipad-switem ${a.id === activeApp || a.id === splitAppId ? 'is-cur' : ''}">
                                     ${appIconHtml(a, unread, a.id === activeApp || a.id === splitAppId)}
-                                    ${a.id !== activeApp ? `<button type="button" class="ll-ipad-swsplit" data-sw-split="${a.id}">分屏</button>` : '<span class="ll-ipad-swtag">当前</span>'}
+                                    ${a.id === splitAppId ? '<span class="ll-ipad-swtag">副屏</span>'
+                                        : a.id !== activeApp ? `<button type="button" class="ll-ipad-swsplit" data-sw-split="${a.id}">分屏</button>`
+                                            : '<span class="ll-ipad-swtag">当前</span>'}
                                 </div>
                             `).join('')}
                         </div>

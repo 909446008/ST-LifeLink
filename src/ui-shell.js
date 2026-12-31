@@ -36,6 +36,7 @@ import {
 } from './ui-desktop-wm.js';
 import {
     resetTabletMultitask,
+    getTabletSplitAppId,
     renderTabletHome,
     renderTabletAppStage,
 } from './ui-tablet-stage.js';
@@ -175,8 +176,20 @@ function syncFocusLabel() {
     const mode = getEffectiveShellMode();
     const curId = mode === 'desktop' ? getFocusedDesktopAppId() : activeApp;
     const meta = APPS.find((a) => a.id === curId);
-    focusEl.textContent = meta ? meta.label : (mode === 'desktop' ? '桌面' : '主屏幕');
-    focusEl.style.display = mode === 'desktop' ? 'inline' : 'none';
+    if (mode === 'tablet') {
+        const splitMeta = APPS.find((a) => a.id === getTabletSplitAppId());
+        focusEl.textContent = splitMeta ? `${meta?.label || '主屏幕'} · ${splitMeta.label}` : (meta?.label || '主屏幕');
+        focusEl.style.display = 'inline';
+    } else {
+        focusEl.textContent = meta ? meta.label : (mode === 'desktop' ? '桌面' : '主屏幕');
+        focusEl.style.display = mode === 'desktop' ? 'inline' : 'none';
+    }
+    if (mode === 'desktop') {
+        const focused = getFocusedDesktopAppId();
+        overlayEl.querySelectorAll('#ll-mac-wins .ll-mac-win').forEach((el) => {
+            el.classList.toggle('is-focused', el.dataset.winApp === focused);
+        });
+    }
 }
 
 function syncShellChromeOnly() {
@@ -204,7 +217,12 @@ function renderAppInto(appId, container) {
         restoreScrollPositions(container, snap);
         syncShellChromeOnly();
     };
+    const winEl = container?.closest?.('.ll-mac-win');
+    const wechatInstanceKey = winEl ? `desktop:${winEl.dataset.winApp}`
+        : container?.closest?.('.ll-ipad-pane-sub') ? 'tablet-sub'
+            : container?.closest?.('#ll-ipad-main') ? 'tablet-main' : 'phone';
     const deps = {
+        wechatInstanceKey,
         activePeerNorm,
         setActivePeer: (n) => { activePeerNorm = n; },
         subView: wechatSubView,
@@ -319,6 +337,7 @@ export function renderShellContent() {
             const tip = document.createElement('div');
             tip.className = 'll-mac-desktop-empty';
             tip.innerHTML = '<span class="ll-mac-empty-mark">L</span><p>点按 Dock 打开应用</p>';
+            tip.setAttribute('role', 'note');
             winsEl.appendChild(tip);
         }
         restoreScrollPositions(stage, scrollSnap);
@@ -491,7 +510,8 @@ export function openLifeLinkShell(target = '') {
             const carryId = fromMode === 'desktop' ? getFocusedDesktopAppId() : activeApp;
             s.shellMode = b.dataset.m;
             s.shellBounds = null;
-            if (b.dataset.m !== 'tablet') resetTabletMultitask();
+            // 平板分屏状态在手机⇄平板之间保留，只在进入桌面多窗口时清空
+            if (b.dataset.m === 'desktop') resetTabletMultitask();
             saveSettings();
             shellDragApi?.applySaved();
             if (b.dataset.m === 'desktop') {

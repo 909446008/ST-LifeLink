@@ -108,12 +108,13 @@ export function tileDesktopWindows(stageRect) {
 
 export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange, onFocusChange }) {
     const scrollSnap = snapshotScrollPositions(stageEl);
+    const focusedId = getFocusedDesktopAppId();
     stageEl.innerHTML = '';
 
     windows.forEach((win) => {
         if (win.minimized) return;
         const el = document.createElement('section');
-        el.className = `ll-mac-win ${win.maximized ? 'is-max' : ''}`;
+        el.className = `ll-mac-win ${win.maximized ? 'is-max' : ''}${win.appId === focusedId ? ' is-focused' : ''}`;
         el.dataset.winApp = win.appId;
         el.dataset.size = getWindowSizeTier(win.maximized ? (stageEl.clientWidth || 960) - 16 : win.w);
         el.style.zIndex = String(win.z);

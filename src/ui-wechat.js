@@ -21,12 +21,13 @@ import { expireOverduePayRequests, formatPayRemaining, cancelPayRequest, runPayR
 import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
 
-let mobileChatOpen = false;
+// 单栏聊天展开态按实例隔离，避免手机 / 平板分屏 / 桌面窗口共用同一状态互相串台
+const mobileChatOpenByInstance = new Map();
 let payCountdownTimer = null;
 export function disposeWeChatTimers() {
     if (payCountdownTimer) { clearInterval(payCountdownTimer); payCountdownTimer = null; }
 }
-registerSessionResetHook(() => { mobileChatOpen = false; disposeWeChatTimers(); });
+registerSessionResetHook(() => { mobileChatOpenByInstance.clear(); disposeWeChatTimers(); });
 
 function isPhoneLayout(root) {
     if (isMobileViewport()) return true;
@@ -38,8 +39,10 @@ function isPhoneLayout(root) {
     return false;
 }
 
-export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, setSubView, rerender, notify }) {
+export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, setSubView, rerender, notify, wechatInstanceKey = 'phone' }) {
     disposeWeChatTimers();
+    const chatOpen = () => Boolean(mobileChatOpenByInstance.get(wechatInstanceKey));
+    const setChatOpen = (v) => mobileChatOpenByInstance.set(wechatInstanceKey, v);
     const st = getChatState();
     expireOverduePayRequests(st);
     const s = getSettings();
@@ -50,8 +53,8 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
 
     const view = subView === 'moments' ? 'moments' : 'chats';
     const phoneMode = isPhoneLayout(root);
-    const showList = !phoneMode || (view === 'chats' && !mobileChatOpen);
-    const showMain = !phoneMode || view === 'moments' || (view === 'chats' && mobileChatOpen);
+    const showList = !phoneMode || (view === 'chats' && !chatOpen());
+    const showMain = !phoneMode || view === 'moments' || (view === 'chats' && chatOpen());
 
     root.innerHTML = `
         <div class="ll-wc-wrap ${phoneMode ? 'is-phone-stack' : ''}">
@@ -69,7 +72,7 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
         </div>
     `;
 
-    root.querySelectorAll('.ll-stab').forEach((b) => { b.onclick = () => { setSubView(b.dataset.v); mobileChatOpen = false; rerender(); }; });
+    root.querySelectorAll('.ll-stab').forEach((b) => { b.onclick = () => { setSubView(b.dataset.v); setChatOpen(false); rerender(); }; });
     const skinBtn = root.querySelector('#ll-wc-skin');
     if (skinBtn) skinBtn.onclick = () => { s.chatBubbleTheme = s.chatBubbleTheme === 'bubbleskin' ? 'native' : 'bubbleskin'; saveSettings(); rerender(); };
 
@@ -98,7 +101,7 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
             mountAvatarEl(row.querySelector('.ll-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
             row.onclick = () => {
                 (st.chats[c.norm] || []).forEach((m) => { m.unread = false; });
-                saveChatState(); setSubView('chats'); setActivePeer(c.norm); mobileChatOpen = true; rerender();
+                saveChatState(); setSubView('chats'); setActivePeer(c.norm); setChatOpen(true); rerender();
             };
             listEl.appendChild(row);
         });
@@ -108,10 +111,10 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
     if (!mainEl) return;
     if (view === 'moments') { renderMomentsPane(mainEl, { friends, userName, phoneMode, setSubView, rerender, notify }); return; }
     if (!selected) { mainEl.innerHTML = '<div class="ll-empty">选择好友开始聊天</div>'; return; }
-    renderChatPane(mainEl, { contact: selected, userName, phoneMode, rerender, notify });
+    renderChatPane(mainEl, { contact: selected, userName, phoneMode, rerender, notify, onBack: () => setChatOpen(false) });
 }
 
-function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify }) {
+function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify, onBack }) {
     const st = getChatState();
     const msgs = st.chats[contact.norm] || [];
     const peerAvRef = contact.avatarRef || getBridgeCharacterAvatars(contact.name).mainRef;
@@ -132,7 +135,7 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
         <div id="ll-wc-composer-slot"></div>
     `;
     const backBtn = mainEl.querySelector('#ll-wc-back');
-    if (backBtn) backBtn.onclick = () => { mobileChatOpen = false; rerender(); };
+    if (backBtn) backBtn.onclick = () => { onBack?.(); rerender(); };
 
     const feed = mainEl.querySelector('#ll-chat-feed');
     msgs.forEach((m) => {

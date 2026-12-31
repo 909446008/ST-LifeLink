@@ -385,17 +385,22 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
 .ll-mac-desktop-empty {
     position: absolute; inset: 0; margin: auto; width: max-content; height: max-content;
     transform: translateY(52px);
-    display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none;
-    color: var(--ll-fg); opacity: 0.9;
+    display: inline-flex; align-items: center; gap: 10px; padding: 9px 18px 9px 10px;
+    border-radius: 999px; pointer-events: none;
+    background: rgba(24, 28, 42, 0.48); border: 1px solid rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    color: var(--ll-fg); opacity: 0.96;
 }
+#ll-overlay.is-light .ll-mac-desktop-empty { background: rgba(255, 255, 255, 0.52); border-color: rgba(255, 255, 255, 0.72); }
 .ll-mac-empty-mark {
-    width: 44px; height: 44px; border-radius: 13px; color: #fff;
+    width: 28px; height: 28px; border-radius: 9px; color: #fff; flex: 0 0 auto;
     display: inline-flex; align-items: center; justify-content: center;
-    font-size: 19px; font-weight: 800;
+    font-size: 12.5px; font-weight: 800;
     background: linear-gradient(135deg, var(--ll-acc), #8b5cf6);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
-.ll-mac-desktop-empty p { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+.ll-mac-desktop-empty p { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; text-shadow: none; }
 .ll-mac-win {
     position: absolute; display: flex; flex-direction: column; overflow: hidden;
     max-width: calc(100% - 12px); max-height: calc(100% - 12px);
@@ -404,6 +409,13 @@ html.stbs-panel-host-skin #ll-banner.is-host-skin {
     box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
 }
 .ll-mac-win.is-max { inset: 8px !important; width: auto !important; height: auto !important; border-radius: 12px; }
+.ll-mac-win.is-focused {
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(59, 130, 246, 0.42);
+}
+.ll-mac-win:not(.is-focused) {
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+.ll-mac-win:not(.is-focused) .ll-mac-titlebar { background: var(--ll-sub); }
 .ll-mac-titlebar {
     display: flex; align-items: center; justify-content: space-between; padding: 8px 12px;
     background: var(--ll-panel); border-bottom: 1px solid var(--ll-border-soft); cursor: grab; user-select: none; flex: 0 0 auto;
