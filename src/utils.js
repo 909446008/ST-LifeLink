@@ -181,7 +181,16 @@ export function advanceDateString(dateStr, days = 1) {
 }
 
 export function isMobileViewport() {
-    return typeof window !== 'undefined' && window.innerWidth <= 760;
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+    // 真平板（含 iPadOS 伪装 Mac 的 744px 竖屏）永远不被窄宽度降级成手机，保留形态切换能力
+    if (detectRealDeviceType() === 'tablet') return false;
+    const ua = String(navigator.userAgent || '');
+    const coarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const shortSide = Math.min(window.screen?.width || window.innerWidth, window.screen?.height || window.innerHeight);
+    const realPhone = navigator.userAgentData?.mobile === true
+        || /iPhone|iPod|Android.*Mobile|Windows Phone|HarmonyOS.*Mobile/i.test(ua)
+        || (coarse && shortSide <= 500);
+    return realPhone || window.innerWidth <= 760;
 }
 
 /**

@@ -85,7 +85,8 @@ export function closeDesktopWindow(appId) {
 }
 
 export function tileDesktopWindows(stageRect) {
-    const vis = windows.filter((w) => !w.minimized);
+    // 按层级从前往后排列，平铺后左上角始终是焦点窗口
+    const vis = windows.filter((w) => !w.minimized).sort((a, b) => b.z - a.z);
     if (vis.length === 0) return;
     const sw = Math.max(640, stageRect?.width || 960);
     const sh = Math.max(420, stageRect?.height || 600);
@@ -105,7 +106,7 @@ export function tileDesktopWindows(stageRect) {
     });
 }
 
-export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange }) {
+export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange, onFocusChange }) {
     const scrollSnap = snapshotScrollPositions(stageEl);
     stageEl.innerHTML = '';
 
@@ -141,6 +142,8 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
                 win.z = ++zSeed;
                 el.style.zIndex = String(win.z);
             }
+            // 只刷新顶栏焦点标签，不重建整个舞台，避免打断输入框焦点
+            onFocusChange?.();
         });
 
         el.querySelector('.ll-tl-red').onclick = (e) => { e.stopPropagation(); closeDesktopWindow(win.appId); onStateChange(); };
@@ -158,8 +161,9 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
             if (win.maximized || e.target.closest('button')) return;
             const sx = e.clientX, sy = e.clientY, ox = win.x, oy = win.y;
             const move = (ev) => {
-                win.x = Math.max(0, Math.min(stageEl.clientWidth - 160, ox + (ev.clientX - sx)));
-                win.y = Math.max(0, Math.min(stageEl.clientHeight - 48, oy + (ev.clientY - sy)));
+                const maxX = Math.max(0, stageEl.clientWidth - Math.min(win.w, 160));
+                win.x = Math.max(0, Math.min(maxX, ox + (ev.clientX - sx)));
+                win.y = Math.max(0, Math.min(Math.max(0, stageEl.clientHeight - 48), oy + (ev.clientY - sy)));
                 el.style.left = `${win.x}px`;
                 el.style.top = `${win.y}px`;
             };
@@ -177,8 +181,12 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange 
             const sx = e.clientX, sy = e.clientY, ow = win.w, oh = win.h;
             const startTier = getWindowSizeTier(ow);
             const move = (ev) => {
-                win.w = Math.max(WIN_MIN_W, Math.min(stageEl.clientWidth - win.x, ow + (ev.clientX - sx)));
-                win.h = Math.max(WIN_MIN_H, Math.min(stageEl.clientHeight - win.y, oh + (ev.clientY - sy)));
+                const maxX = Math.max(0, stageEl.clientWidth - WIN_MIN_W - 8);
+                if (win.x > maxX) { win.x = maxX; el.style.left = `${win.x}px`; }
+                const maxW = Math.max(WIN_MIN_W, stageEl.clientWidth - win.x - 8);
+                const maxH = Math.max(WIN_MIN_H, stageEl.clientHeight - win.y - 8);
+                win.w = Math.max(WIN_MIN_W, Math.min(maxW, ow + (ev.clientX - sx)));
+                win.h = Math.max(WIN_MIN_H, Math.min(maxH, oh + (ev.clientY - sy)));
                 el.style.width = `${win.w}px`;
                 el.style.height = `${win.h}px`;
                 el.dataset.size = getWindowSizeTier(win.w);
@@ -214,10 +222,10 @@ export function bindOuterShellDragResize(shellEl, handleEl, resizeEl, isMobileFn
         const b = getSettings().shellBounds;
         if (!b) { shellEl.classList.remove('is-positioned'); shellEl.style.left = ''; shellEl.style.top = ''; shellEl.style.width = ''; shellEl.style.height = ''; return; }
         shellEl.classList.add('is-positioned');
-        shellEl.style.left = `${Math.max(8, Math.min(window.innerWidth - 260, b.left))}px`;
-        shellEl.style.top = `${Math.max(8, Math.min(window.innerHeight - 160, b.top))}px`;
-        shellEl.style.width = `${Math.max(360, Math.min(window.innerWidth - 16, b.width))}px`;
-        shellEl.style.height = `${Math.max(460, Math.min(window.innerHeight - 16, b.height))}px`;
+        shellEl.style.left = `${Math.max(8, Math.min(Math.max(8, window.innerWidth - 260), b.left))}px`;
+        shellEl.style.top = `${Math.max(8, Math.min(Math.max(8, window.innerHeight - 160), b.top))}px`;
+        shellEl.style.width = `${Math.min(window.innerWidth - 16, Math.max(360, Math.min(window.innerWidth - 16, b.width)))}px`;
+        shellEl.style.height = `${Math.min(window.innerHeight - 16, Math.max(460, Math.min(window.innerHeight - 16, b.height)))}px`;
     };
     applySaved();
 
@@ -250,8 +258,10 @@ export function bindOuterShellDragResize(shellEl, handleEl, resizeEl, isMobileFn
         shellEl.classList.add('is-positioned');
         shellEl.style.left = `${r.left}px`; shellEl.style.top = `${r.top}px`; shellEl.style.width = `${r.width}px`; shellEl.style.height = `${r.height}px`;
         const move = (ev) => {
-            const nw = Math.max(360, Math.min(window.innerWidth - r.left - 8, r.width + (ev.clientX - sx)));
-            const nh = Math.max(460, Math.min(window.innerHeight - r.top - 8, r.height + (ev.clientY - sy)));
+            const maxW = Math.max(320, window.innerWidth - r.left - 8);
+            const maxH = Math.max(400, window.innerHeight - r.top - 8);
+            const nw = Math.min(maxW, Math.max(Math.min(360, maxW), r.width + (ev.clientX - sx)));
+            const nh = Math.min(maxH, Math.max(Math.min(460, maxH), r.height + (ev.clientY - sy)));
             shellEl.style.width = `${nw}px`; shellEl.style.height = `${nh}px`;
         };
         const up = () => {

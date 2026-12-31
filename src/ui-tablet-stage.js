@@ -25,12 +25,12 @@ export function setTabletSplitAppId(appId) {
     switcherOpen = false;
 }
 
-export function renderTabletHome(stage, dock, { st, apps, unread, appIconHtml, openApp, rerender, notify }) {
+export function renderTabletHome(stage, dock, { st, apps, dockIds, unread, appIconHtml, openApp, rerender, notify }) {
     menuOpen = false;
     switcherOpen = false;
-    const dockIds = new Set(['wechat', 'qq', 'douyin', 'taobao', 'xianyu', 'settings']);
-    const dockApps = apps.filter((a) => dockIds.has(a.id));
-    const gridApps = apps.filter((a) => !dockIds.has(a.id));
+    const dockSet = new Set(dockIds);
+    const dockApps = apps.filter((a) => dockSet.has(a.id));
+    const gridApps = apps.filter((a) => !dockSet.has(a.id));
 
     dock.style.display = 'flex';
     dock.innerHTML = dockApps.map((a) => appIconHtml(a, unread, false)).join('');
@@ -42,7 +42,7 @@ export function renderTabletHome(stage, dock, { st, apps, unread, appIconHtml, o
                     <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
                     <div class="ll-wid-row">
                         <span>零钱 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span>
-                        <span>背包 ${(st.backpack || []).filter((x) => x.status !== 'sold' && x.qty > 0).length} 件</span>
+                        <span>待办 ${st.notes.filter((n) => !n.done).length}</span>
                     </div>
                 </div>
                 ${buildQuestWidgetHtml(st, 'tablet')}
