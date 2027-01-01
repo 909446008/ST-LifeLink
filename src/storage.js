@@ -55,6 +55,13 @@ export function createEmptyChatState() {
         // L10 世界观画像（D35）：画像本体与缓存键元信息；默认 null（未识别）
         worldProfile: null, // 规范化后的 worldProfile 对象；总开关关时保留不删
         worldProfileMeta: null, // { cacheKey, openingId, extractedAt, source('ai'|'manual'|'preset'), stale }
+        // 时间线层（messageIndex + swipeId）：committedState 指向当前 active swipe；swipeStates 存轻量派生
+        committedState: null, // { chatId, idx, swipeId, key, floorKey, textHash, msgId, hasSwipeRecord, at }
+        swipeStates: {}, // 'idx:swipeId' -> { derived, textHash, status, at }
+        // 统一生态事件日志（回退按 floorIdx + inverse 回滚）
+        ecoTimeline: [], // { id, floorIdx, app, type, payload, inverse, status, at }
+        // 分期自动记忆摘要（基于 committedState 有效时间线）
+        memoryDigests: [], // { id, fromIdx, toIdx, swipeKey, text, at, source }
     };
     if (curChar) {
         state.contacts.push({
@@ -109,6 +116,10 @@ export function getChatState(chatId = '') {
     if (!Array.isArray(st.syncTombstones)) st.syncTombstones = [];
     if (st.worldProfile === undefined) st.worldProfile = null;
     if (st.worldProfileMeta === undefined || (st.worldProfileMeta !== null && typeof st.worldProfileMeta !== 'object')) st.worldProfileMeta = null;
+    if (!st.committedState || typeof st.committedState !== 'object') st.committedState = null;
+    if (!st.swipeStates || typeof st.swipeStates !== 'object' || Array.isArray(st.swipeStates)) st.swipeStates = {};
+    if (!Array.isArray(st.ecoTimeline)) st.ecoTimeline = [];
+    if (!Array.isArray(st.memoryDigests)) st.memoryDigests = [];
     st.rev = Number(st.rev) || 0;
     if (st.lastScannedFloor === undefined || st.lastScannedFloor === null) st.lastScannedFloor = -1;
     ensureWorldTimeSource(st);

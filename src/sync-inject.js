@@ -19,6 +19,17 @@ import { tempChatPromptSnippet } from './qq-members.js';
 
 const PROMPT_KEY = 'st_lifelink_sync';
 const injectionSnapshots = new Map(); // chatId -> { eventIds: string[], at: number, promptUpdated?: boolean }
+let injectionDelegate = null; // dynamic-book.applyDynamicBook
+
+/** 动态书调度器注册后，所有 syncPromptInjectionToST 调用统一走多路注入 */
+export function setInjectionDelegate(fn) {
+    injectionDelegate = typeof fn === 'function' ? fn : null;
+    return Boolean(injectionDelegate);
+}
+
+export function clearInjectionSnapshotsForChat(chatId = '') {
+    injectionSnapshots.delete(resolveChatId(chatId));
+}
 
 function resolveChatId(chatId = '') {
     if (chatId) return String(chatId);
@@ -100,6 +111,7 @@ export function buildStoryInjectionBlock(chatId = '') {
 }
 
 export function syncPromptInjectionToST(chatId = '') {
+    if (injectionDelegate) return injectionDelegate(chatId);
     const ctx = getSTContext();
     if (!ctx || typeof ctx.setExtensionPrompt !== 'function') return false;
     const text = buildStoryInjectionBlock(chatId);

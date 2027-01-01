@@ -11,6 +11,7 @@ import { listAvailableModelChoices, fetchModelsForLocalProfile, testLocalAiProfi
 import { getEffectiveMvuPaths, syncFromMvuToLifeLink } from './mvu-sync.js';
 import { scanStoryFloorAndSync, syncPromptInjectionToST } from './story-sync.js';
 import { hasBubbleBridge, getBubbleBridge, speakViaTts, stopTtsPlayback, getEffectiveLifeLinkTtsLabel } from './bridge-client.js';
+import { listLocalAiCalls, clearLocalAiCalls } from './ai-call-log.js';
 import { getVoiceCacheStats, clearAllVoiceBlobs } from './audio-store.js';
 import { getMediaCacheStats, clearAllMediaBlobs } from './media-store.js';
 import { formatFileSize } from './media-attach.js';
@@ -69,19 +70,20 @@ function bindLiveField(el, applyFn) {
     });
 }
 
+const DUAL_HIDDEN_TABS = ['model', 'image', 'prompts', 'voice'];
+
 export function renderSettingsApp(root, { rerender, notify, onShellModeChanged }) {
     const prevBodyScroll = root.querySelector('#ll-set-body')?.scrollTop || 0;
     const s = getSettings();
+    const bridged = hasBubbleBridge();
+    if (bridged && DUAL_HIDDEN_TABS.includes(activeSettingsTab)) activeSettingsTab = 'general';
+    const tabs = bridged
+        ? [['general', '通用'], ['eco', '生态'], ['world', '世界观']]
+        : [['general', '通用'], ['model', '模型'], ['eco', '生态'], ['world', '世界观'], ['image', '生图'], ['prompts', '提示词'], ['voice', '语音与同步'], ['log', '调用日志']];
     root.innerHTML = `
         <div class="ll-set-wrap">
             <div class="ll-set-nav">
-                <button type="button" class="${activeSettingsTab === 'general' ? 'active' : ''}" data-st="general">通用</button>
-                <button type="button" class="${activeSettingsTab === 'model' ? 'active' : ''}" data-st="model">模型</button>
-                <button type="button" class="${activeSettingsTab === 'eco' ? 'active' : ''}" data-st="eco">生态</button>
-                <button type="button" class="${activeSettingsTab === 'world' ? 'active' : ''}" data-st="world">世界观</button>
-                <button type="button" class="${activeSettingsTab === 'image' ? 'active' : ''}" data-st="image">生图</button>
-                <button type="button" class="${activeSettingsTab === 'prompts' ? 'active' : ''}" data-st="prompts">提示词</button>
-                <button type="button" class="${activeSettingsTab === 'voice' ? 'active' : ''}" data-st="voice">语音与同步</button>
+                ${tabs.map(([id, label]) => `<button type="button" class="${activeSettingsTab === id ? 'active' : ''}" data-st="${id}">${label}</button>`).join('')}
                 <div class="ll-set-nav-foot" id="ll-set-nav-foot"></div>
             </div>
             <div class="ll-pane" id="ll-set-body"></div>
@@ -399,6 +401,17 @@ export function renderSettingsApp(root, { rerender, notify, onShellModeChanged }
 
     if (activeSettingsTab === 'prompts') {
         renderPromptsSettingsPane(body, { notify });
+        return;
+    }
+    if (activeSettingsTab === 'log') {
+        const logs = listLocalAiCalls();
+        body.innerHTML = `<div class="ll-card-col ll-form-grid">
+            <div class="ll-pane-head"><div><b>调用日志</b><span class="ll-chip" style="margin-left:6px;">${logs.length} 条</span></div><button type="button" class="ll-btn-xs" id="ll-log-clear">清空</button></div>
+            <div class="ll-log-list">${logs.length ? logs.map((r) => `
+                <details class="ll-log-item"><summary><b>${escapeHtml(r.task || '任务')}</b><span>${r.durationMs || 0} ms · ${r.inputTokens || 0} → ${r.outputTokens || 0} tok · ${r.status === 'error' ? '失败' : '成功'}</span></summary>
+                <pre class="ll-log-code">【提示词】\n${escapeHtml((r.prompt || []).map((m) => `[${m.role || 'user'}]\n${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`).join('\n\n'))}\n\n【回复】\n${escapeHtml(r.response || r.error || '')}</pre></details>`).join('') : '<div class="ll-empty-sm">暂无调用记录</div>'}</div>
+        </div>`;
+        body.querySelector('#ll-log-clear').onclick = () => { clearLocalAiCalls(); notify?.('已清空调用日志'); renderSettingsApp(root, { rerender, notify, onShellModeChanged }); };
         return;
     }
 

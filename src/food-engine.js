@@ -17,6 +17,7 @@ import {
 } from './storage.js';
 import { bumpAppBadge } from './badges.js';
 import { notifyUi } from './sync-gate.js';
+import { recordEcoEvent } from './eco-event-bus.js';
 import { formatWorldMoney } from './world-profile-session.js';
 import {
     ensureGeo, currentPlace, startTimeline, timelineSnapshot, advanceStoryMinutes,
@@ -56,102 +57,87 @@ function round2(n) {
 
 /* ---------------- 商家与菜品生成 ---------------- */
 
-/** 本地兜底商家池：AI 不可用时确定性的三家店，覆盖正餐 / 轻食 / 饮品甜品 */
-function fallbackMerchants() {
-    return [
-        {
-            name: '老张家常菜', category: '家常炒菜', deliveryMin: 28,
-            dishes: [
-                { name: '青椒炒肉丝', price: 18, desc: '家常下饭' },
-                { name: '番茄炒蛋盖饭', price: 15, desc: '经典款' },
-                { name: '麻婆豆腐', price: 14, desc: '微辣' },
-                { name: '蒜蓉油麦菜', price: 10, desc: '清淡' },
-                { name: '紫菜蛋花汤', price: 6, desc: '热乎' },
-            ],
-        },
-        {
-            name: '青禾轻食简餐', category: '轻食沙拉', deliveryMin: 32,
-            dishes: [
-                { name: '鸡胸肉能量碗', price: 24, desc: '高蛋白' },
-                { name: '牛油果全麦三明治', price: 22, desc: '饱腹' },
-                { name: '溏心蛋蔬菜沙拉', price: 16, desc: '低卡' },
-                { name: '玉米浓汤', price: 9, desc: '暖胃' },
-            ],
-        },
-        {
-            name: '暖冬奶茶铺', category: '奶茶甜品', deliveryMin: 22,
-            dishes: [
-                { name: '珍珠奶茶', price: 12, desc: '三分糖' },
-                { name: '杨枝甘露', price: 16, desc: '果肉多' },
-                { name: '芝士奶盖绿茶', price: 13, desc: '清爽' },
-                { name: '红豆双皮奶', price: 10, desc: '甜品' },
-            ],
-        },
-    ];
-}
-
-/** AI 生成商家与菜品（D33：foodOrder 任务，默认主模型路由）；失败 / 输出不合格时本地兜底，绝不阻塞点餐 */
-export async function generateMerchants() {
+/** 结合剧情上下文由 AI 动态生成商家与菜品；AI 明确无法生成时返回空数组，不写死固定商家 */
+export async function generateMerchants(st = getChatState(), { query = '' } = {}) {
+    const cur = currentPlace(st);
+    const wt = st?.worldTime || {};
+    const balance = Number(st?.wallet?.balance || 0);
+    const currency = st?.wallet?.currency || '¥';
+    const contacts = (st?.contacts || []).filter((c) => c.status === 'friend').slice(0, 6).map((c) => `${c.name}(${c.relation || '熟人'})`).join('、');
+    const context = [
+        `剧情时间：${wt.date || ''} ${wt.weekday || ''} ${wt.time || ''}`,
+        `当前位置：${cur?.name || '未知'}${cur?.note ? `（${cur.note}）` : ''}`,
+        `钱包预算：约 ${balance} ${currency}`,
+        `熟人：${contacts || '暂无'}`,
+        query ? `用户搜索或换一批倾向：${String(query).slice(0, 40)}` : '',
+    ].filter(Boolean).join('；');
     let list = [];
     try {
         const raw = await runLifeLinkAi({
             task: 'foodOrder',
-            systemPrompt: '你是剧情模拟器的外卖平台运营系统。只输出一个 JSON 对象，不要任何解释或代码块标记。',
-            userPrompt: '虚构城市外卖平台，结合日常生活情境生成 3 家外卖商家：类别覆盖 家常炒菜 / 轻食简餐 / 奶茶甜品。输出 JSON：{"merchants":[{"name":"店名(2-6字)","category":"类别","deliveryMin":25,"dishes":[{"name":"菜名(2-10字)","price":18,"desc":"短描述(6字内)"}]}]}，每家 4-6 道菜品，价格 6-40 的整数，风格日常接地气。',
-            temperature: 0.9,
+            systemPrompt: '你是剧情模拟器的外卖平台运营系统。只输出一个 JSON 对象，不要任何解释或代码块标记。商家名、菜名、价格、分类必须贴合给定世界观、位置、时间与预算；绝不输出真实品牌或固定样例店名。',
+            userPrompt: `${context}。生成 3~6 家贴合当前情境的外卖商家，每家 4~8 道菜品，覆盖不同分类（热销 / 主食 / 饮品 / 甜品等）。输出 JSON：{"merchants":[{"name":"店名","category":"分类","rating":4.6,"monthlySales":320,"distanceKm":1.2,"deliveryMin":25,"dishes":[{"name":"菜名","desc":"短描述","price":18,"category":"热销"}]}]}，价格为正数，rating 3.5~5.0，monthlySales 为正整数。`,
+            temperature: 0.95,
         });
         const p = parseJsonLoose(raw);
         const rawList = Array.isArray(p?.merchants) ? p.merchants : [];
         for (const m of rawList) {
-            const name = String(m?.name || '').trim().slice(0, 12);
+            const name = String(m?.name || '').trim().slice(0, 14);
             const dishes = (Array.isArray(m?.dishes) ? m.dishes : [])
                 .map((d) => ({
-                    name: String(d?.name || '').trim().slice(0, 16),
-                    price: Math.max(1, Math.min(999, Math.round(Number(d?.price) || 0))),
-                    desc: String(d?.desc || '').trim().slice(0, 16),
+                    name: String(d?.name || '').trim().slice(0, 18),
+                    price: Math.max(1, Math.min(9999, Math.round(Number(d?.price) || 0))),
+                    desc: String(d?.desc || '').trim().slice(0, 24),
+                    category: String(d?.category || '热销').trim().slice(0, 10) || '热销',
                 }))
                 .filter((d) => d.name && d.price > 0);
             if (name && dishes.length >= 3) {
                 list.push({
-                    id: '', name,
-                    category: String(m?.category || '美食').trim().slice(0, 8) || '美食',
-                    deliveryMin: Math.max(10, Math.min(60, Math.round(Number(m?.deliveryMin) || 25))),
-                    dishes: dishes.slice(0, 6),
+                    id: uid('mer'), name,
+                    category: String(m?.category || '美食').trim().slice(0, 10) || '美食',
+                    rating: Math.max(3.5, Math.min(5, Math.round((Number(m?.rating) || 4.6) * 10) / 10)),
+                    monthlySales: Math.max(1, Math.round(Number(m?.monthlySales) || 100)),
+                    distanceKm: Math.max(0.1, Math.round((Number(m?.distanceKm) || 1.2) * 10) / 10),
+                    deliveryMin: Math.max(10, Math.min(90, Math.round(Number(m?.deliveryMin) || 25))),
+                    dishes: dishes.slice(0, 8).map((d) => ({ ...d, id: uid('dish') })),
                 });
             }
         }
-    } catch { /* AI 未启用或失败 → 兜底 */ }
-    if (list.length < 2) list = fallbackMerchants();
-    return list.map((m) => ({ ...m, id: uid('mer'), dishes: m.dishes.map((d) => ({ ...d, id: uid('dish') })) }));
+    } catch { /* 模型不可用或解析失败 → 返回空，由 UI 提供重试入口 */ }
+    return list.slice(0, 6);
 }
 
 /** 确保商家列表存在（首次惰生成），返回 { merchants, generated } */
-export async function ensureMerchants(st) {
+const LEGACY_MERCHANT_NAMES = new Set(['老张家常菜', '青禾轻食简餐', '暖冬奶茶铺', '老王小炒', '青禾轻食', '甜角奶茶']);
+
+export async function ensureMerchants(st = getChatState()) {
     const f = ensureFood(st);
+    if (f.merchants.length && f.merchants.every((m) => LEGACY_MERCHANT_NAMES.has(m?.name))) {
+        f.merchants = []; // 清理旧本地兜底池，改由 AI 动态生成
+    }
     if (f.merchants.length) return { merchants: f.merchants, generated: false };
-    const merchants = await generateMerchants();
+    const merchants = await generateMerchants(st);
     f.merchants = merchants;
     f.merchantsAt = nowTs(st);
     saveChatState();
     return { merchants, generated: true };
 }
 
-/** 换一批商家（保留进行中订单；AI 失败本地兜底） */
-export async function regenerateMerchants(st) {
+/** 换一批 / 按搜索词重新生成商家（保留进行中订单） */
+export async function regenerateMerchants(st = getChatState(), { query = '' } = {}) {
     const f = ensureFood(st);
-    f.merchants = await generateMerchants();
+    f.merchants = await generateMerchants(st, { query });
     f.merchantsAt = nowTs(st);
     saveChatState();
     return f.merchants;
 }
 
-export function listMerchants(st) {
-    return ensureFood(st).merchants;
+export function listMerchants(st = getChatState()) {
+    const f = ensureFood(st);
+    if (f.merchants.length && f.merchants.every((m) => LEGACY_MERCHANT_NAMES.has(m?.name))) f.merchants = [];
+    return f.merchants;
 }
 
-/* ---------------- 计价（D33：估价按确定推导，估价即实价） ---------------- */
-
-/** 配送费：按商家 id 确定性推导（2-5 元），同一商家永远同一个数 */
 export function deliveryFeeOf(mer) {
     return 2 + (idHash(`${mer?.id || ''}f`) % 4);
 }
@@ -268,10 +254,26 @@ export function placeFoodOrder(st, { merchantId, items = [], addrMode = 'default
             { id: 'deliver', label: '骑手配送', minutes: m.deliver },
             { id: 'arrive', label: '送达', minutes: 0 },
         ],
-        note: `${clean.map((i) => `${i.name}×${i.qty}`).join('、')} · ${formatMoney(est.total, cur)}`,
+        note: `${clean.map((i) => `${i.name}×${i.qty}`).join('、')} · 配送中`,
     });
 
     f.active = order;
+    const calId = uid('cal');
+    order.calendarId = calId;
+    st.calendar.push({
+        id: calId, date: st.worldTime.date, time: st.worldTime.time,
+        title: `等外卖 · ${mer.name}`, note: clean.map((i) => `${i.name}×${i.qty}`).join('、'),
+        relatedName: giftName || '', done: false, source: 'food',
+    });
+    recordEcoEvent('', {
+        app: 'food', type: 'food:ordered', floorIdx: null,
+        payload: { orderId: order.id, merchantName: mer.name },
+        inverse: [
+            { kind: 'wallet_delta', delta: -est.total, reason: `外卖回退退款 · ${mer.name}`, source: 'food' },
+            { kind: 'calendar_remove', id: calId },
+            { kind: 'geo_timeline_remove', key: 'delivery_active' },
+        ],
+    });
 
     if (giftNorm) {
         appendChatMessage(giftNorm, {
@@ -374,6 +376,9 @@ export function cancelFoodOrder(st) {
     if (stage && Number(stage.idx) >= 2) throw new Error('骑手已取餐，无法取消');
     ensureGeo(st);
     delete st.geo.timelines['delivery_active'];
+    if (order.calendarId) st.calendar = (st.calendar || []).filter((x) => x && x.id !== order.calendarId);
+    const prior = (st.ecoTimeline || []).find((e) => e && e.payload?.orderId === order.id && e.type === 'food:ordered' && e.status === 'active');
+    if (prior) prior.status = 'cancelled';
     adjustWallet(order.total, `外卖取消退款 · ${order.merchantName}`, { source: 'food' });
     order.status = 'refunded';
     order.finishedAt = nowTs(st);
@@ -411,4 +416,28 @@ export function foodPromptSnippet(st) {
         if (snap?.phaseLabel) parts.push(`当前状态：${snap.phaseLabel}`);
     }
     return parts.join('；');
+}
+
+/** QQ 拼单分享卡：把当前外卖订单作为拼单卡发进 QQ 群/好友，写入生态事件日志支持回退 */
+export function shareFoodGroupBuy(st, { groupId = '', note = '' } = {}) {
+    const order = getActiveFoodOrder(st);
+    if (!order) return null;
+    const groups = Array.isArray(st.qqGroups) ? st.qqGroups : [];
+    const grp = (groupId && groups.find((g) => g && g.id === groupId)) || groups[0];
+    if (!grp) return null;
+    const mid = uid('qm');
+    grp.messages.push({
+        id: mid, author: '我', kind: 'groupbuy', app: 'food',
+        text: note || `一起拼单？「${order.merchantName}」${order.items.map((i) => `${i.name}×${i.qty}`).join('、')}`,
+        payload: { orderId: order.id, merchantName: order.merchantName, items: order.items.map((i) => i.name), status: 'open' },
+        time: st.worldTime?.time || '',
+    });
+    order.sharedToGroup = grp.id;
+    recordEcoEvent('', {
+        app: 'food', type: 'food:groupbuy_shared', floorIdx: null,
+        payload: { orderId: order.id, groupId: grp.id },
+        inverse: { kind: 'qqgroup_message_remove', id: mid, groupId: grp.id },
+    });
+    saveChatState();
+    return { id: mid, groupId: grp.id };
 }

@@ -13,7 +13,7 @@ import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { generateWeChatReply, generateMomentPost, generateMomentComment, recalledPeekOf } from './wechat-engine.js';
 import { markAiBlocked, markUserAwareFromSendFailure, resolveDelivery, isContactFrozen, isChatHidden, getSocialState, readdContact, unblockContact, sendFriendRequest } from './social-relations.js';
 import { synthesizeVoiceForMessage } from './app-registry.js';
-import { mountAvatarEl, applyBubbleSkinToMessage, collectStickerFromMessage } from './ui-wechat-parts.js';
+import { mountAvatarEl, applyBubbleSkinToMessage, collectStickerFromMessage, toggleChatBubbleTheme } from './ui-wechat-parts.js';
 import { mountChatComposer } from './ui-chat-composer.js';
 import { attachmentToChatPayload, attachmentSummary } from './attachment-bridge.js';
 import { openFormDialog, openImageLightbox } from './ui-dialog.js';
@@ -29,6 +29,13 @@ import { formatFileSize } from './media-attach.js';
 import { registerActionHandler, enqueuePendingAction, retryAction, refreshUi } from './sync-gate.js';
 import { getPaneSizeClass, getListLayout } from './ui-size-class.js';
 import { openAnchorMenu } from './ui-controls.js';
+import {
+    installHigStyles, higTier, higIcon, higToolbar, higSearch, higBtn, higRailBtn,
+    higNavBar, higEmpty, openHigMenu, attachHigContextMenu,
+    attachHigDividers, setHigPhoneTabs,
+} from './ui-hig-kit.js';
+import { installOsStyles } from './ui-os-kit.js';
+import { openOsPanel, closeOsPanel } from './ui-os-session.js';
 
 /**
  * 用户手打微信消息：消息与本地效果立即上屏 / 落库，对方回复进 pendingActions 等闸门放行
@@ -195,12 +202,44 @@ export function disposeWeChatTimers() {
 }
 registerSessionResetHook(() => { mobileChatOpenByInstance.clear(); disposeWeChatTimers(); });
 
-function isPhoneLayout(root) {
-    // P4c：列表型 App 单列 / 双栏 / 多列统一按容器宽（<760 单列栈，≥760 双栏，≥1080 三栏）；手机壳强制单列
-    return getListLayout(root).stacked;
+// ===== Apple HIG 三端状态 =====
+let wcInspectorOpen = false;
+let wcListHidden = false;
+let wcQuery = '';
+let wcLocalView = '';
+let wcMobileTab = 'chats';
+const wcPinnedNorms = new Set();
+const wcMutedNorms = new Set();
+const wcUnreadNorms = new Set();
+const wcHiddenNorms = new Set();
+registerSessionResetHook(() => {
+    wcInspectorOpen = false; wcListHidden = false; wcQuery = ''; wcLocalView = ''; wcMobileTab = 'chats';
+    wcPinnedNorms.clear(); wcMutedNorms.clear(); wcUnreadNorms.clear(); wcHiddenNorms.clear();
+});
+
+function wcLastPreview(last, c) {
+    if (!last) return c.relation || '点击发消息';
+    if (last.kind === 'sticker') return '[表情包]';
+    if (last.kind === 'voice') return '[语音]';
+    if (last.kind === 'image') return '[图片]';
+    if (last.kind === 'file') return '[文件]';
+    if (last.kind === 'transfer') return '[转账]';
+    if (last.kind === 'pay_request') return `[好友代付] ${last.card?.title || ''}`;
+    if (last.kind === 'share_card') return `[分享] ${last.card?.title || ''}`;
+    if (last.kind === 'location') return '[位置]';
+    if (last.kind === 'recalled') return '撤回了一条消息';
+    return String(last.text || '');
 }
 
-export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, setSubView, rerender, notify, openApp, setPhoneTabs = null, wechatInstanceKey = 'phone' }) {
+function isPhoneLayout(root) {
+    return higTier(root) === 'phone';
+}
+
+export function renderWeChatApp(root, {
+    activePeerNorm, setActivePeer, subView, setSubView, rerender, notify, openApp,
+    setPhoneTabs = null, wechatInstanceKey = 'phone',
+}) {
+    installHigStyles();
     disposeWeChatTimers();
     const chatOpen = () => Boolean(mobileChatOpenByInstance.get(wechatInstanceKey));
     const setChatOpen = (v) => mobileChatOpenByInstance.set(wechatInstanceKey, v);
@@ -209,177 +248,353 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
     const s = getSettings();
     const userName = getSTContext()?.name1 || '我';
     // 真实微信：非好友（discovered）也能有会话并收消息，须经「加好友」才成为 friend；已删除会话按 D32 隐藏
-    const friends = st.contacts.filter((c) => (c.status === 'friend' || c.status === 'blocked' || c.status === 'discovered') && !isChatHidden(c));
+    const friends = st.contacts.filter((c) =>
+        (c.status === 'friend' || c.status === 'blocked' || c.status === 'discovered')
+        && !isChatHidden(c) && !wcHiddenNorms.has(c.norm));
     const selected = friends.find((c) => c.norm === activePeerNorm) || friends[0] || null;
     if (selected && selected.norm !== activePeerNorm) setActivePeer(selected.norm);
 
-    const view = ['chats', 'contacts', 'moments', 'me'].includes(subView) ? subView : 'chats';
-    const layout = getListLayout(root);
-    const phoneMode = layout.stacked;
-    const sc = getPaneSizeClass(root);
-    const compactH = sc.h === 'compact';
-    const compactV = sc.v === 'compact';
+    const baseView = ['chats', 'contacts', 'moments', 'me'].includes(subView) ? subView : 'chats';
+    const view = ['chats', 'contacts', 'moments', 'me', 'discover', 'favorites'].includes(wcLocalView) ? wcLocalView : baseView;
+    const pickView = (v) => {
+        wcLocalView = v;
+        if (['chats', 'contacts', 'moments', 'me'].includes(v)) setSubView(v);
+        setChatOpen(false); rerender();
+    };
+    const tier = higTier(root);
+    const phoneMode = tier === 'phone';
+    const desktop = tier === 'desktop';
     const inDetail = phoneMode && view === 'chats' && chatOpen();
-    const showList = !phoneMode || (view === 'chats' && !chatOpen());
-    const showMain = !phoneMode || inDetail || view === 'moments' || view === 'contacts' || view === 'me';
-    // 电脑端（容器 ≥1080）才出第三栏联系人资料；平板双栏（760–1079）只留列表 + 详情
-    const showInsp = layout.multi && !compactH && view === 'chats' && selected;
-    const toggleSkin = () => { s.chatBubbleTheme = s.chatBubbleTheme === 'bubbleskin' ? 'native' : 'bubbleskin'; saveSettings(); rerender(); };
+    const showInsp = desktop && wcInspectorOpen && view === 'chats' && selected;
+    const toggleSkin = () => { toggleChatBubbleTheme({ notify }); rerender(); };
 
-    root.innerHTML = `
-        <div class="ll-wc-wrap ${phoneMode ? 'is-phone-stack' : ''}" data-layout="${layout.mode}" data-h="${sc.h}" data-v="${sc.v}">
-            ${showList ? `
-                <div class="ll-wc-side">
-                    ${phoneMode ? (compactV ? `
-                        <div class="ll-sub-tabs">
-                            <button type="button" class="ll-stab-mini" id="ll-wc-skin">${s.chatBubbleTheme === 'bubbleskin' ? '气泡皮肤' : '原生气泡'}</button>
-                        </div>
-                    ` : '') : (compactH ? `
-                        <div class="ll-sub-tabs">
-                            <button type="button" class="ll-row-more" id="ll-wc-more" title="更多操作">⋯</button>
-                        </div>
-                    ` : `
-                        <div class="ll-sub-tabs">
-                            <button type="button" class="ll-stab ${view === 'chats' ? 'active' : ''}" data-v="chats">聊天</button>
-                            <button type="button" class="ll-stab ${view === 'moments' ? 'active' : ''}" data-v="moments">朋友圈</button>
-                            <button type="button" class="ll-stab-mini" id="ll-wc-skin">${s.chatBubbleTheme === 'bubbleskin' ? '气泡皮肤' : '原生气泡'}</button>
-                        </div>
-                    `)}
-                    <div class="ll-wc-list" id="ll-wc-list"></div>
-                </div>
-            ` : ''}
-            ${showMain ? '<div class="ll-wc-main" id="ll-wc-main"></div>' : ''}
-            ${showInsp ? '<aside class="ll-wc-insp" id="ll-wc-insp"></aside>' : ''}
-        </div>
-    `;
+    const rows = friends.map((c) => {
+        const msgs = st.chats[c.norm] || [];
+        const last = msgs[msgs.length - 1];
+        return {
+            c, last,
+            unread: msgs.filter((m) => m.unread).length + (wcUnreadNorms.has(c.norm) ? 1 : 0),
+            muted: wcMutedNorms.has(c.norm), pinned: wcPinnedNorms.has(c.norm),
+            frozen: isContactFrozen(c),
+        };
+    }).sort((a, b) => Number(b.pinned) - Number(a.pinned));
 
-    root.querySelectorAll('.ll-stab').forEach((b) => { b.onclick = () => { setSubView(b.dataset.v); setChatOpen(false); rerender(); }; });
-    const skinBtn = root.querySelector('#ll-wc-skin');
-    if (skinBtn) skinBtn.onclick = toggleSkin;
-    const moreBtn = root.querySelector('#ll-wc-more');
-    if (moreBtn) moreBtn.onclick = (e) => {
-        e.stopPropagation();
-        openAnchorMenu({
-            anchor: moreBtn,
-            items: [{ id: 'chats', label: '聊天' }, { id: 'moments', label: '朋友圈' }, { id: 'skin', label: s.chatBubbleTheme === 'bubbleskin' ? '切原生气泡' : '切气泡皮肤' }],
-            onPick: (id) => {
-                if (id === 'skin') toggleSkin();
-                else { setSubView(id); setChatOpen(false); rerender(); }
-            },
+    const makeChatRow = (r, activeNorm, onPick) => {
+        const { c, last, unread, muted, frozen } = r;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `ll-hig-row${c.norm === activeNorm ? ' is-on' : ''}${frozen ? ' ll-wc-frozen' : ''}`;
+        btn.title = c.name;
+        const frozenLabel = c.social?.mine?.deleted ? '已删除' : (c.social?.mine?.blocked ? '已拉黑' : '');
+        btn.innerHTML = `<span class="ll-hig-row-av"></span>
+            <span class="ll-hig-row-main"><span class="ll-hig-row-title">${escapeHtml(c.name)}${frozenLabel ? ` <em class="ll-tag-red">${frozenLabel}</em>` : ''}</span><span class="ll-hig-row-sub">${escapeHtml(wcLastPreview(last, c).slice(0, 28))}</span></span>
+            <span class="ll-hig-row-meta">${muted ? higIcon('bellSlash', 11) : ''}<span>${escapeHtml(last?.time || '')}</span>${unread > 0 && !frozen ? `<i class="ll-hig-badge">${unread > 99 ? '99+' : unread}</i>` : ''}</span>`;
+        mountAvatarEl(btn.querySelector('.ll-hig-row-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
+        btn.onclick = (opts) => {
+            if (opts?.justMenu) return;
+            (st.chats[c.norm] || []).forEach((m) => { m.unread = false; });
+            wcUnreadNorms.delete(c.norm);
+            saveChatState(); setSubView('chats'); setActivePeer(c.norm); setChatOpen(true); rerender();
+        };
+        attachHigContextMenu(btn, [
+            { id: 'pin', label: wcPinnedNorms.has(c.norm) ? '取消置顶' : '置顶聊天', icon: 'star' },
+            { id: 'unread', label: '标为未读', icon: 'bubble' },
+            { id: 'mute', label: muted ? '取消免打扰' : '消息免打扰', icon: 'bellSlash' },
+            { id: 'delete', label: '删除会话', icon: 'trash', danger: true },
+        ], (id) => {
+            if (id === 'pin') wcPinnedNorms.has(c.norm) ? wcPinnedNorms.delete(c.norm) : wcPinnedNorms.add(c.norm);
+            else if (id === 'unread') wcUnreadNorms.add(c.norm);
+            else if (id === 'mute') wcMutedNorms.has(c.norm) ? wcMutedNorms.delete(c.norm) : wcMutedNorms.add(c.norm);
+            else if (id === 'delete') wcHiddenNorms.add(c.norm);
+            onPick?.();
         });
+        return btn;
     };
 
+    const listToggle = higBtn('ll-wc-toggle-list', 'sidebarLeft', '显示/隐藏会话列表');
+    const searchField = higSearch('ll-wc-search', '搜索', wcQuery);
+
+    // ===== iOS：底部 Tab Bar + Navigation Bar 压栈 =====
+    if (phoneMode) {
+        root.innerHTML = `<div class="ll-hig-app ll-wc-hig" data-hig="phone">
+            <div class="ll-hig-detail" id="ll-wc-phone"></div>
+        </div>`;
+        const host = root.querySelector('#ll-wc-phone');
+        if (inDetail && selected) {
+            host.innerHTML = `<div class="ll-hig-pane is-current">${higNavBar({
+                title: selected.name, backLabel: '微信', backId: 'll-wc-back',
+                trailing: higBtn('ll-wc-ph-profile', 'infoCircle', '资料'),
+            })}<div id="ll-wc-chat-slot" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div></div>`;
+            renderChatPane(host.querySelector('#ll-wc-chat-slot'), {
+                contact: selected, userName, phoneMode: true, tier: 'phone', rerender, notify,
+                onBack: () => setChatOpen(false),
+            });
+            host.querySelector('#ll-wc-back').onclick = () => setChatOpen(false);
+            host.querySelector('#ll-wc-ph-profile').onclick = () => showWcContactProfile(selected, { rerender, notify, openApp });
+        } else if (view === 'moments') {
+            host.innerHTML = `<div class="ll-hig-pane is-current">${higNavBar({ title: '朋友圈', backLabel: '发现', backId: 'll-wc-back' })}<div id="ll-wc-mom-slot" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div></div>`;
+            renderMomentsPane(host.querySelector('#ll-wc-mom-slot'), { friends, userName, phoneMode: true, setSubView, rerender, notify, higHeader: true });
+            host.querySelector('#ll-wc-back').onclick = () => pickView('discover');
+        } else if (view === 'discover') {
+            host.innerHTML = `<div class="ll-hig-pane is-current">${higNavBar({ title: '发现' })}
+                <div class="ll-hig-list-scroll"><div class="ll-hig-group-title">社交</div>
+                    <button type="button" class="ll-hig-row" id="ll-wc-open-moments"><span class="ll-hig-row-av">${higIcon('photoFill', 17)}</span><span class="ll-hig-row-main"><span class="ll-hig-row-title">朋友圈</span></span><span class="ll-hig-row-meta">${higIcon('chevRight', 14)}</span></button>
+                </div></div>`;
+            host.querySelector('#ll-wc-open-moments').onclick = () => pickView('moments');
+        } else if (view === 'contacts') {
+            host.innerHTML = `<div class="ll-hig-pane is-current">${higNavBar({ title: '通讯录', trailing: higBtn('ll-wc-ph-more', 'ellipsis', '更多') })}
+                <div style="padding:6px 10px;">${higSearch('ll-wc-ph-q', '搜索联系人', wcQuery)}</div>
+                <div class="ll-hig-list-scroll" id="ll-wc-ph-contacts"></div></div>`;
+            const box = host.querySelector('#ll-wc-ph-contacts');
+            const q = wcQuery.trim();
+            rows.filter((r) => !q || r.c.name.includes(q)).forEach((r) => {
+                const btn = document.createElement('button');
+                btn.type = 'button'; btn.className = 'll-hig-row';
+                btn.innerHTML = `<span class="ll-hig-row-av"></span><span class="ll-hig-row-main"><span class="ll-hig-row-title">${escapeHtml(r.c.name)}</span><span class="ll-hig-row-sub">${escapeHtml(r.c.relation || '好友')}</span></span>`;
+                mountAvatarEl(btn.querySelector('.ll-hig-row-av'), r.c.avatarRef || getBridgeCharacterAvatars(r.c.name).mainRef, r.c.name);
+                btn.onclick = () => { (st.chats[r.c.norm] || []).forEach((m) => { m.unread = false; }); saveChatState(); setActivePeer(r.c.norm); setSubView('chats'); setChatOpen(true); rerender(); };
+                box.appendChild(btn);
+            });
+            if (!box.children.length) box.innerHTML = higEmpty('暂无好友');
+            host.querySelector('#ll-wc-ph-q').oninput = (e) => { wcQuery = e.target.value.trim(); rerender(); };
+            host.querySelector('#ll-wc-ph-more').onclick = (e) => openHigMenu({ x: e.clientX, y: e.clientY, items: [{ id: 'manage', label: '通讯录管理', icon: 'person2' }], onPick: () => openApp?.('contacts') });
+        } else if (view === 'me') {
+            host.innerHTML = `<div class="ll-hig-pane is-current">${higNavBar({ title: '我', trailing: higBtn('ll-wc-ph-settings', 'gear', '设置') })}<div id="ll-wc-me-slot" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div></div>`;
+            renderMePane(host.querySelector('#ll-wc-me-slot'), { userName, s, rerender, openApp, phoneMode: true, notify });
+            host.querySelector('#ll-wc-ph-settings').onclick = () => openApp?.('settings');
+        } else {
+            host.innerHTML = `<div class="ll-hig-pane is-current">${higNavBar({ title: '微信', trailing: higBtn('ll-wc-ph-add', 'plusBubble', '添加朋友') })}
+                <div style="padding:6px 10px;">${higSearch('ll-wc-ph-q', '搜索', wcQuery)}</div>
+                <div class="ll-hig-list-scroll" id="ll-wc-ph-list"></div></div>`;
+            const list = host.querySelector('#ll-wc-ph-list');
+            if (!rows.length) list.innerHTML = higEmpty('暂无会话');
+            rows.forEach((r) => list.appendChild(makeChatRow(r, '', () => rerender())));
+            host.querySelector('#ll-wc-ph-q').oninput = (e) => { wcQuery = e.target.value.trim(); rerender(); };
+            host.querySelector('#ll-wc-ph-add').onclick = () => pickView('contacts');
+        }
+        const inPhoneShell = Boolean(root.closest?.('#ll-overlay')?.classList.contains('ll-mode-phone'));
+        if (inPhoneShell) {
+            setHigPhoneTabs(setPhoneTabs, {
+                visible: !inDetail && view !== 'discover' && view !== 'moments',
+                tabs: [
+                    { id: 'chats', label: '微信', icon: 'bubbleFill', badge: rows.reduce((n, r) => n + (r.muted ? 0 : r.unread), 0) },
+                    { id: 'contacts', label: '通讯录', icon: 'person2' },
+                    { id: 'discover', label: '发现', icon: 'photoFill' },
+                    { id: 'me', label: '我', icon: 'personCropCircle' },
+                ],
+                active: ['moments'].includes(view) ? 'discover' : view,
+                onSelect: (id) => pickView(id),
+            });
+        }
+        return;
+    }
+
+    // ===== iPadOS 双栏 / macOS 三栏 + 可选 Inspector =====
+    root.innerHTML = `<div class="ll-hig-app ll-wc-hig${wcListHidden ? ' is-list-hidden' : ''}" data-hig="${tier}">
+        ${desktop ? `<aside class="ll-hig-rail" id="ll-wc-rail">
+            <div class="ll-hig-rail-avatar" id="ll-wc-avatar"><span class="ll-av"></span></div>
+            ${[
+                ['chats', 'bubbleFill', '聊天', rows.reduce((n, r) => n + (r.muted ? 0 : r.unread), 0)],
+                ['contacts', 'person2', '通讯录', 0],
+                ['favorites', 'bookmark', '收藏', 0],
+                ['discover', 'photo', '发现', 0],
+            ].map(([id, icon, label, badge]) => higRailBtn(`ll-wc-nav-${id}`, icon, label, { active: view === id || (id === 'discover' && view === 'moments'), badge })).join('')}
+            <div class="ll-hig-rail-foot">${higBtn('ll-wc-rail-me', 'personCropCircle', '我', { active: view === 'me' })}${higBtn('ll-wc-rail-settings', 'gear', '设置')}</div>
+        </aside><div class="ll-hig-divider" data-resize="rail"></div>` : ''}
+        <nav class="ll-hig-listpane" id="ll-wc-list"></nav>
+        <div class="ll-hig-divider" data-resize="list"></div>
+        <section class="ll-hig-detail" id="ll-wc-main"></section>
+        ${showInsp ? '<div class="ll-hig-divider" data-resize="insp"></div><aside class="ll-hig-inspector" id="ll-wc-insp"></aside>' : ''}
+    </div>`;
+    const appEl = root.querySelector('.ll-hig-app');
+    attachHigDividers(appEl, { listMin: 240, listMax: 340 });
+    appEl.addEventListener('click', (e) => {
+        if (e.target.closest('#ll-wc-toggle-list')) { wcListHidden = !wcListHidden; rerender(); }
+    });
+    if (desktop) {
+        mountAvatarEl(root.querySelector('#ll-wc-avatar .ll-av'), getBridgeCharacterAvatars(userName, 'user').mainRef, userName);
+        root.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => pickView(String(b.dataset.nav || '').replace(/^ll-wc-nav-/, '')); });
+        root.querySelector('#ll-wc-rail-me').onclick = () => pickView('me');
+        root.querySelector('#ll-wc-rail-settings').onclick = () => openApp?.('settings');
+    }
+
     const listEl = root.querySelector('#ll-wc-list');
-    if (listEl) {
-        if (friends.length === 0) listEl.innerHTML = '<div class="ll-empty-sm">暂无好友</div>';
-        else friends.forEach((c) => {
-            const msgs = st.chats[c.norm] || [];
-            const last = msgs[msgs.length - 1];
-            const unread = msgs.filter((m) => m.unread).length;
-            const frozen = isContactFrozen(c);
-            const row = document.createElement('button');
-            row.type = 'button';
-            row.title = c.name;
-            row.className = `ll-wc-peer ${selected?.norm === c.norm && view === 'chats' && !phoneMode ? 'active' : ''} ${frozen ? 'll-wc-frozen' : ''}`;
-            const prev = !last
-                ? (c.relation || '点击发消息')
-                : (last.kind === 'sticker' ? '[表情包]'
-                    : (last.kind === 'voice' ? '[语音]'
-                        : (last.kind === 'image' ? '[图片]'
-                            : (last.kind === 'file' ? '[文件]'
-                                : (last.kind === 'transfer' ? '[转账]'
-                                    : (last.kind === 'pay_request' ? `[好友代付] ${last.card?.title || ''}`
-                                        : (last.kind === 'share_card' ? `[分享] ${last.card?.title || ''}`
-                                            : (last.kind === 'location' ? '[位置]'
-                                                : (last.kind === 'recalled' ? '撤回了一条消息' : last.text)))))))));
-            const frozenLabel = c.social?.mine?.deleted ? '已删除' : (c.social?.mine?.blocked ? '已拉黑' : '');
-            row.innerHTML = `<span class="ll-av"></span><span class="ll-wc-pmeta"><span class="ll-wc-pname">${escapeHtml(c.name)}${frozenLabel ? ` <em class="ll-tag-red">${frozenLabel}</em>` : ''}</span><span class="ll-wc-plast">${escapeHtml(prev.slice(0, 24))}</span></span>${unread > 0 && !frozen ? `<span class="ll-badge">${unread}</span>` : ''}`;
-            mountAvatarEl(row.querySelector('.ll-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
-            row.onclick = () => {
-                (st.chats[c.norm] || []).forEach((m) => { m.unread = false; });
-                saveChatState(); setSubView('chats'); setActivePeer(c.norm); setChatOpen(true); rerender();
-            };
-            listEl.appendChild(row);
+    // iPadOS：侧栏顶部为入口图标条 + 下方会话列表（严格双栏）
+    if (!desktop) {
+        const railBar = document.createElement('div');
+        railBar.className = 'll-hig-nav-group';
+        railBar.style.cssText = 'flex:0 0 auto; height:48px; padding:0 8px; border-bottom:1px solid var(--ll-border-soft); gap:4px;';
+        railBar.innerHTML = [
+            ['chats', 'bubbleFill', '聊天'],
+            ['contacts', 'person2', '通讯录'],
+            ['discover', 'photo', '发现'],
+            ['me', 'personCropCircle', '我'],
+        ].map(([id, icon, label]) => higBtn(`ll-wc-tab-${id}`, icon, label, { active: view === id || (id === 'discover' && view === 'moments') })).join('')
+            + `<span style="flex:1 1 auto;"></span>${higBtn('ll-wc-rail-settings', 'gear', '设置')}`;
+        listEl.appendChild(railBar);
+        railBar.querySelectorAll('[id^="ll-wc-tab-"]').forEach((b) => { b.onclick = () => pickView(b.dataset.id || b.id.replace('ll-wc-tab-', '')); });
+        railBar.querySelector('#ll-wc-rail-settings').onclick = () => openApp?.('settings');
+    }
+
+    const moreMenuBtn = higBtn('ll-wc-list-more', 'ellipsis', '更多');
+    if (view === 'chats') {
+        listEl.insertAdjacentHTML('beforeend', higToolbar({
+            leading: higBtn('ll-wc-new', 'plusBubble', '发起聊天'),
+            center: searchField,
+            trailing: moreMenuBtn,
+        }) + '<div class="ll-hig-list-scroll" id="ll-wc-rows"></div>');
+        const box = listEl.querySelector('#ll-wc-rows');
+        const visible = rows.filter((r) => !wcQuery || r.c.name.includes(wcQuery) || wcLastPreview(r.last, r.c).includes(wcQuery));
+        if (!visible.length) box.innerHTML = higEmpty('暂无会话');
+        visible.forEach((r) => box.appendChild(makeChatRow(r, selected?.norm || '', () => rerender())));
+        listEl.querySelector('#ll-wc-new').onclick = () => pickView('contacts');
+        const qi = listEl.querySelector('#ll-wc-search');
+        qi.oninput = () => { wcQuery = qi.value.trim(); rerender(); };
+        listEl.querySelector('#ll-wc-list-more').onclick = (e) => openHigMenu({
+            x: e.clientX, y: e.clientY,
+            items: [
+                { id: 'skin', label: s.chatBubbleTheme === 'bubbleskin' ? '切换原生气泡' : '切换气泡皮肤', icon: 'bubble' },
+                { id: 'contacts', label: '通讯录管理', icon: 'person2' },
+            ],
+            onPick: (id) => { if (id === 'skin') toggleSkin(); else openApp?.('contacts'); },
         });
+    } else if (view === 'contacts' || view === 'favorites') {
+        listEl.insertAdjacentHTML('beforeend', higToolbar({ center: searchField, trailing: moreMenuBtn }) + '<div class="ll-hig-list-scroll" id="ll-wc-rows"></div>');
+        const box = listEl.querySelector('#ll-wc-rows');
+        const q = wcQuery.trim();
+        const list = rows.filter((r) => !q || r.c.name.includes(q));
+        if (!list.length) box.innerHTML = higEmpty('暂无内容');
+        list.forEach((r) => box.appendChild(makeChatRow(r, '', () => rerender())));
+        listEl.querySelector('#ll-wc-search').oninput = (e) => { wcQuery = e.target.value.trim(); rerender(); };
+        listEl.querySelector('#ll-wc-list-more').onclick = (e) => openHigMenu({ x: e.clientX, y: e.clientY, items: [{ id: 'manage', label: '通讯录管理', icon: 'person2' }], onPick: () => openApp?.('contacts') });
+    } else if (view === 'discover') {
+        listEl.insertAdjacentHTML('beforeend', higToolbar({ title: '发现' })
+            + `<div class="ll-hig-list-scroll"><button type="button" class="ll-hig-row" id="ll-wc-disc-mom"><span class="ll-hig-row-av">${higIcon('photoFill', 17)}</span><span class="ll-hig-row-main"><span class="ll-hig-row-title">朋友圈</span></span><span class="ll-hig-row-meta">${higIcon('chevRight', 14)}</span></button></div>`);
+        listEl.querySelector('#ll-wc-disc-mom').onclick = () => pickView('moments');
+    } else if (view === 'moments') {
+        listEl.insertAdjacentHTML('beforeend', higToolbar({ title: '朋友圈', leading: higBtn('ll-wc-mom-back', 'chevLeft', '返回发现') })
+            + higEmpty('朋友圈动态', '在右侧浏览与发布'));
+        listEl.querySelector('#ll-wc-mom-back').onclick = () => pickView('discover');
+    } else {
+        listEl.insertAdjacentHTML('beforeend', higToolbar({ title: '我' }) + higEmpty('个人设置'));
+    }
+
+    const mainEl = root.querySelector('#ll-wc-main');
+    if (view === 'moments') {
+        mainEl.innerHTML = higToolbar({ leading: listToggle, title: '朋友圈', trailing: higBtn('ll-wc-mom-refresh', 'arrowClockwise', '刷新动态') + higBtn('ll-wc-mom-post', 'squarePencil', '发动态') }) + '<div id="ll-wc-main-body" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div>';
+        renderMomentsPane(mainEl.querySelector('#ll-wc-main-body'), { friends, userName, phoneMode: false, setSubView, rerender, notify, higHeader: true });
+    } else if (view === 'me' || view === 'favorites') {
+        mainEl.innerHTML = higToolbar({ leading: listToggle, title: view === 'me' ? '我' : '收藏' }) + '<div id="ll-wc-main-body" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div>';
+        renderMePane(mainEl.querySelector('#ll-wc-main-body'), { userName, s, rerender, openApp, phoneMode: false, higHeader: true, notify });
+    } else if (view === 'contacts') {
+        mainEl.innerHTML = higToolbar({ leading: listToggle, title: '通讯录', subtitle: `${friends.length} 位联系人`, trailing: higBtn('ll-wc-manage', 'person2', '通讯录管理') }) + '<div id="ll-wc-main-body" style="flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div>';
+        mainEl.querySelector('#ll-wc-manage').onclick = () => openApp?.('contacts');
+        renderPhoneContactsPane(mainEl.querySelector('#ll-wc-main-body'), { friends, setActivePeer, setSubView, setChatOpen, rerender, higHeader: true, onProfile: (c) => showWcContactProfile(c, { rerender, notify, openApp }) });
+    } else {
+        if (!selected) {
+            mainEl.innerHTML = higToolbar({ leading: listToggle, title: '微信' }) + higEmpty('选择会话开始聊天');
+        } else {
+            renderChatPane(mainEl, {
+                contact: selected, userName, phoneMode: false, tier, listToggle,
+                showInsp, rerender, notify, onBack: () => setChatOpen(false),
+            });
+        }
     }
 
     const inspEl = root.querySelector('#ll-wc-insp');
     if (inspEl && selected) {
         inspEl.innerHTML = `
-            <div class="ll-wc-insp-t">联系人资料</div>
-            <div class="ll-wc-insp-card">
-                <div class="ll-av"></div>
-                <b>${escapeHtml(selected.name)}</b>
-                <small>${escapeHtml(selected.relation || '好友')}</small>
-            </div>
-            <div class="ll-wc-insp-row"><span>好感</span><b>${selected.affection ?? 50}</b></div>
-            <div class="ll-wc-insp-row"><span>状态</span><b>${selected.social?.mine?.deleted ? '已删除' : (selected.status === 'blocked' ? '已拉黑' : '正常')}</b></div>
-            <div class="ll-wc-insp-acts">
-                <button type="button" class="ll-btn-xs" id="ll-wc-insp-contacts">通讯录管理</button>
-            </div>
+            <div class="ll-hig-insp-head">联系人资料</div>
+            <div class="ll-hig-insp-block" style="display:flex; align-items:center; gap:10px;"><span class="ll-hig-row-av" id="ll-wc-insp-av"></span><div><b>${escapeHtml(selected.name)}</b><div class="ll-hig-row-sub">${escapeHtml(selected.relation || '好友')}</div></div></div>
+            <div class="ll-hig-insp-block"><div class="ll-hig-insp-kv"><span>好感</span><b>${selected.affection ?? 50}</b></div>
+                <div class="ll-hig-insp-kv"><span>状态</span><b>${selected.social?.mine?.deleted ? '已删除' : (selected.status === 'blocked' ? '已拉黑' : '正常')}</b></div></div>
+            <div class="ll-hig-insp-block"><button type="button" class="ll-btn-xs" id="ll-wc-insp-contacts">通讯录管理</button></div>
         `;
-        mountAvatarEl(inspEl.querySelector('.ll-av'), selected.avatarRef || getBridgeCharacterAvatars(selected.name).mainRef, selected.name);
+        mountAvatarEl(inspEl.querySelector('#ll-wc-insp-av'), selected.avatarRef || getBridgeCharacterAvatars(selected.name).mainRef, selected.name);
         inspEl.querySelector('#ll-wc-insp-contacts').onclick = () => openApp?.('contacts');
     }
-    const inPhoneShell = Boolean(root.closest?.('#ll-overlay')?.classList.contains('ll-mode-phone'));
-    if (setPhoneTabs && inPhoneShell) {
-        if (inDetail) setPhoneTabs({ visible: false });
-        else setPhoneTabs({
-            tabs: [
-                { id: 'chats', label: '聊天', badge: friends.reduce((n, c) => n + (st.chats[c.norm] || []).filter((m) => m.unread).length, 0) },
-                { id: 'contacts', label: '通讯录' },
-                { id: 'moments', label: '朋友圈' },
-                { id: 'me', label: '我' },
-            ],
-            active: view,
-            onSelect: (id) => { setSubView(id); setChatOpen(false); rerender(); },
-        });
-    }
-    const mainEl = root.querySelector('#ll-wc-main');
-    if (!mainEl) return;
-    if (view === 'moments') { renderMomentsPane(mainEl, { friends, userName, phoneMode, setSubView, rerender, notify }); return; }
-    if (view === 'contacts') { renderPhoneContactsPane(mainEl, { friends, setActivePeer, setSubView, setChatOpen, rerender }); return; }
-    if (view === 'me') { renderMePane(mainEl, { userName, s, rerender, openApp }); return; }
-    if (!selected) { mainEl.innerHTML = '<div class="ll-empty">选择好友开始聊天</div>'; return; }
-    renderChatPane(mainEl, { contact: selected, userName, phoneMode, rerender, notify, onBack: () => setChatOpen(false) });
 }
 
-function renderPhoneContactsPane(mainEl, { friends, setActivePeer, setSubView, setChatOpen, rerender }) {
+function showWcContactProfile(contact, { host = null, rerender, notify, openApp }) {
+    installOsStyles();
+    let target = host;
+    let cleanup = () => {};
+    if (!target) {
+        const ov = document.getElementById('ll-overlay');
+        const mode = ov?.classList.contains('ll-mode-phone') ? 'phone' : ov?.classList.contains('ll-mode-tablet') ? 'tablet' : 'desktop';
+        target = document.createElement('div');
+        target.className = 'll-hig-profile-card ll-os-notice-card';
+        target.setAttribute('role', 'dialog');
+        target.setAttribute('aria-label', '联系人资料');
+        if (mode === 'desktop') {
+            const id = `wc_pf_${Date.now()}`;
+            openOsPanel({ id, title: '联系人资料', html: '', width: 300, height: 260, stageEl: document.getElementById('ll-stage'), onMount: (body) => { body.style.padding = '10px'; body.appendChild(target); } });
+            cleanup = () => closeOsPanel(id);
+        } else {
+            const sheetHost = document.createElement('div');
+            sheetHost.className = `ll-os-sheet-host is-${mode}`;
+            const sheet = document.createElement('div');
+            sheet.className = 'll-os-sheet';
+            sheet.appendChild(target);
+            sheetHost.appendChild(sheet);
+            (ov || document.body).appendChild(sheetHost);
+            sheetHost.addEventListener('click', (e) => { if (e.target === sheetHost) close(); });
+            cleanup = () => sheetHost.remove();
+        }
+        const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+        const close = () => { document.removeEventListener('keydown', onKey, true); cleanup(); };
+        document.addEventListener('keydown', onKey, true);
+    }
+    target.innerHTML = `<div class="ll-hig-insp-head">联系人资料</div>
+        <div class="ll-hig-insp-block" style="display:flex; align-items:center; gap:10px;"><span class="ll-hig-row-av" id="ll-wc-pf-av"></span><div><b>${escapeHtml(contact.name)}</b><div class="ll-hig-row-sub">${escapeHtml(contact.relation || '好友')}</div></div></div>
+        <div class="ll-hig-insp-block"><div class="ll-hig-insp-kv"><span>好感</span><b>${contact.affection ?? 50}</b></div></div>
+        <div class="ll-hig-insp-block"><button type="button" class="ll-btn-xs" id="ll-wc-pf-manage">通讯录管理</button></div>`;
+    mountAvatarEl(target.querySelector('#ll-wc-pf-av'), contact.avatarRef || getBridgeCharacterAvatars(contact.name).mainRef, contact.name);
+    target.querySelector('#ll-wc-pf-manage').onclick = () => { cleanup(); openApp?.('contacts'); };
+}
+
+function renderPhoneContactsPane(mainEl, { friends, setActivePeer, setSubView, setChatOpen, rerender, higHeader = false, onProfile = null }) {
     mainEl.innerHTML = `
-        <div class="ll-chat-head"><b>通讯录</b><span class="ll-chip">${friends.length} 位联系人</span></div>
-        <div class="ll-wc-list" id="ll-wc-contacts">
-            ${friends.length ? '' : '<div class="ll-empty-sm">暂无好友</div>'}
+        ${higHeader ? '' : higNavBar({ title: '通讯录' })}
+        <div class="${higHeader ? 'll-hig-chat-scroll' : 'll-wc-list'}" id="ll-wc-contacts" style="padding:6px;">
+            ${friends.length ? '' : higEmpty('暂无好友')}
         </div>
     `;
     const box = mainEl.querySelector('#ll-wc-contacts');
     friends.forEach((c) => {
         const row = document.createElement('button');
         row.type = 'button';
-        row.className = 'll-wc-peer';
-        row.innerHTML = `<span class="ll-av"></span><span class="ll-wc-pmeta"><span class="ll-wc-pname">${escapeHtml(c.name)}</span><span class="ll-wc-plast">${escapeHtml(c.relation || '好友')}</span></span>`;
-        mountAvatarEl(row.querySelector('.ll-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
+        row.className = higHeader ? 'll-hig-row' : 'll-wc-peer';
+        if (higHeader) {
+            row.innerHTML = `<span class="ll-hig-row-av"></span><span class="ll-hig-row-main"><span class="ll-hig-row-title">${escapeHtml(c.name)}</span><span class="ll-hig-row-sub">${escapeHtml(c.relation || '好友')}</span></span><span class="ll-hig-row-meta">${higIcon('chevRight', 13)}</span>`;
+            mountAvatarEl(row.querySelector('.ll-hig-row-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
+        } else {
+            row.innerHTML = `<span class="ll-av"></span><span class="ll-wc-pmeta"><span class="ll-wc-pname">${escapeHtml(c.name)}</span><span class="ll-wc-plast">${escapeHtml(c.relation || '好友')}</span></span>`;
+            mountAvatarEl(row.querySelector('.ll-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
+        }
         row.onclick = () => { setActivePeer(c.norm); setSubView('chats'); setChatOpen(true); rerender(); };
+        if (higHeader && onProfile) attachHigContextMenu(row, [{ id: 'profile', label: '查看资料', icon: 'infoCircle' }], () => onProfile(c));
         box.appendChild(row);
     });
 }
 
-function renderMePane(mainEl, { userName, s, rerender, openApp }) {
+function renderMePane(mainEl, { userName, s, rerender, openApp, phoneMode = false, higHeader = false, notify }) {
     mainEl.innerHTML = `
-        <div class="ll-chat-head"><b>我</b></div>
+        ${higHeader ? '' : (phoneMode ? '' : higNavBar({ title: '我' }))}
         <div class="ll-me-pane">
             <div class="ll-me-card"><span class="ll-av" id="ll-me-av"></span><b>${escapeHtml(userName)}</b><small>当前身份</small></div>
             <button type="button" class="ll-me-row" id="ll-me-skin"><span>气泡皮肤</span><b>${s.chatBubbleTheme === 'bubbleskin' ? '气泡皮肤' : '原生气泡'}</b></button>
-            <button type="button" class="ll-me-row" id="ll-me-contacts"><span>通讯录管理</span><b>›</b></button>
-            <button type="button" class="ll-me-row" id="ll-me-settings"><span>LifeLink 设置</span><b>›</b></button>
+            <button type="button" class="ll-me-row" id="ll-me-contacts"><span>通讯录管理</span><b>${higIcon('chevRight', 13)}</b></button>
+            <button type="button" class="ll-me-row" id="ll-me-settings"><span>LifeLink 设置</span><b>${higIcon('chevRight', 13)}</b></button>
         </div>
     `;
     mountAvatarEl(mainEl.querySelector('#ll-me-av'), getBridgeCharacterAvatars(userName, 'user').mainRef, userName);
-    mainEl.querySelector('#ll-me-skin').onclick = () => { s.chatBubbleTheme = s.chatBubbleTheme === 'bubbleskin' ? 'native' : 'bubbleskin'; saveSettings(); rerender(); };
+    mainEl.querySelector('#ll-me-skin').onclick = () => { toggleChatBubbleTheme({ notify }); rerender(); };
     mainEl.querySelector('#ll-me-contacts').onclick = () => openApp?.('contacts');
     mainEl.querySelector('#ll-me-settings').onclick = () => openApp?.('settings');
 }
 
-function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify, onBack }) {
+function renderChatPane(mainEl, { contact, userName, phoneMode, tier = 'phone', listToggle = '', showInsp = false, rerender, notify, onBack }) {
     // D32：社交状态卡（被拉黑 / 被删 / 申请中显示快捷动作）
     const chatId = getActiveChatId();
     const snap = getSocialState(contact.norm || contact.name, chatId);
@@ -405,23 +620,44 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
         ? (pendingReplies.length > 1 ? `对方正在输入…（${pendingReplies.length} 条待回复）` : '对方正在输入…')
         : (contact.social?.mine?.deleted ? '已删除' : (isContactFrozen(contact) ? '已拉黑，消息不再送达' : `好感 ${contact.affection ?? 50} · ${escapeHtml(contact.relation || '好友')}`));
 
-    mainEl.innerHTML = `
-        <div class="ll-chat-head">
-            <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-                ${phoneMode ? `<button type="button" class="ll-btn-xs" id="ll-wc-back" style="display:inline-flex;align-items:center;gap:2px;">${svgIcon('chevLeft', 14)}聊天</button>` : ''}
-                <div class="ll-chat-title">
-                    <b>${escapeHtml(contact.name)}</b>
-                    <span class="ll-chat-sub" id="ll-typing-sub">${pendingReplies.length > 0 ? typingText : typingText}</span>
-                </div>
-            </div>
-            <button type="button" class="ll-btn-xs" id="ll-wc-transfer">转账</button>
-        </div>
+    const chatBar = phoneMode
+        ? higNavBar({
+            title: contact.name, backLabel: '微信', backId: 'll-wc-back',
+            trailing: higBtn('ll-wc-transfer', 'wallet', '转账') + higBtn('ll-wc-chat-more', 'ellipsis', '更多'),
+        })
+        : higToolbar({
+            leading: listToggle,
+            title: contact.name,
+            subtitle: typingText,
+            trailing: higBtn('ll-wc-call', 'video', '视频通话')
+                + (tier === 'desktop' ? higBtn('ll-wc-insp-toggle', 'infoCircle', '联系人资料', { active: showInsp }) : '')
+                + higBtn('ll-wc-transfer', 'wallet', '转账')
+                + higBtn('ll-wc-chat-more', 'ellipsis', '更多'),
+        });
+    mainEl.innerHTML = `${chatBar}
         ${socialHtml ? `<div class="ll-wc-social-strip">${socialHtml}</div>` : ''}
         <div class="ll-chat-feed" id="ll-chat-feed"></div>
         <div id="ll-wc-composer-slot"></div>
     `;
     const backBtn = mainEl.querySelector('#ll-wc-back');
     if (backBtn) backBtn.onclick = () => { onBack?.(); rerender(); };
+    const inspBtn = mainEl.querySelector('#ll-wc-insp-toggle');
+    if (inspBtn) inspBtn.onclick = () => { wcInspectorOpen = !wcInspectorOpen; rerender(); };
+    mainEl.querySelector('#ll-wc-call')?.addEventListener('click', () => notify?.('视频通话仅在联动设备可用'));
+    const chatMoreBtn = mainEl.querySelector('#ll-wc-chat-more');
+    if (chatMoreBtn) chatMoreBtn.onclick = (e) => openHigMenu({
+        x: e.clientX, y: e.clientY,
+        items: [
+            { id: 'voice', label: '语音通话', icon: 'phone' },
+            { id: 'skin', label: getSettings().chatBubbleTheme === 'bubbleskin' ? '切换原生气泡' : '切换气泡皮肤', icon: 'bubble' },
+            { id: 'profile', label: '联系人资料', icon: 'infoCircle' },
+        ],
+        onPick: (id) => {
+            if (id === 'voice') notify?.('语音通话仅在联动设备可用');
+            else if (id === 'skin') { toggleChatBubbleTheme({ notify }); rerender(); }
+            else { wcInspectorOpen = true; rerender(); }
+        },
+    });
     const reAddBtn = mainEl.querySelector('[data-a="re-add"]');
     if (reAddBtn) reAddBtn.onclick = () => {
         const r = readdContact(contact.norm || contact.name, chatId);
@@ -447,6 +683,34 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
     };
 
     const feed = mainEl.querySelector('#ll-chat-feed');
+    feed.addEventListener('contextmenu', (e) => {
+        const row = e.target.closest('.ll-msg-row');
+        if (!row) return;
+        const idx = Array.from(feed.children).indexOf(row);
+        const msg = msgs[idx];
+        if (!msg) return;
+        e.preventDefault(); e.stopPropagation();
+        const text = String(msg.text || '');
+        openHigMenu({
+            x: e.clientX, y: e.clientY,
+            items: [
+                { id: 'copy', label: '复制', icon: 'docOnDoc' },
+                { id: 'quote', label: '引用', icon: 'bubble' },
+                { id: 'delete', label: '删除', icon: 'trash', danger: true },
+            ],
+            onPick: (id) => {
+                if (id === 'copy') {
+                    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => notify?.('已复制')).catch(() => {});
+                    else notify?.('复制失败');
+                } else if (id === 'quote') {
+                    const inp = mainEl.querySelector('#ll-c-in');
+                    if (inp) { inp.value = `「${text.slice(0, 60)}」\n`; inp.focus(); }
+                } else if (id === 'delete') {
+                    msgs.splice(idx, 1); saveChatState(); rerender();
+                }
+            },
+        });
+    });
     msgs.forEach((m) => {
         if (m.tombstone) {
             const voidEl = document.createElement('div');
@@ -733,17 +997,18 @@ function renderChatPane(mainEl, { contact, userName, phoneMode, rerender, notify
     });
 }
 
-function renderMomentsPane(mainEl, { friends, userName, phoneMode, setSubView, rerender, notify }) {
+function renderMomentsPane(mainEl, { friends, userName, phoneMode, setSubView, rerender, notify, higHeader = false }) {
     const st = getChatState();
     const userAv = getBridgeCharacterAvatars(userName, 'user').mainRef;
     mainEl.innerHTML = `
+        ${higHeader ? `<div class="ll-hig-subtoolbar"><span style="font-size:12px; color:var(--ll-muted);">好友动态</span><div class="ll-hig-nav-group">${higBtn('ll-mom-gen', 'arrowClockwise', '刷新动态')}${higBtn('ll-mom-post', 'squarePencil', '发动态')}</div></div>` : `
         <div class="ll-chat-head">
             <div style="display:flex; align-items:center; gap:8px;">
-                ${phoneMode ? `<button type="button" class="ll-btn-xs" id="ll-mom-back">${svgIcon('chevLeft', 14)}聊天</button>` : ''}
+                ${phoneMode ? `<button type="button" class="ll-btn-xs" id="ll-mom-back">${svgIcon('chevLeft', 14)}发现</button>` : ''}
                 <b>朋友圈</b>
             </div>
             <div style="display:flex; gap:6px;"><button type="button" class="ll-btn-xs" id="ll-mom-gen">刷新动态</button><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-mom-post">发动态</button></div>
-        </div>
+        </div>`}
         <div class="ll-mom-feed" id="ll-mom-feed">
             <div class="ll-mom-cover">
                 <div class="ll-mom-me"><b>${escapeHtml(userName)}</b><span class="ll-av" id="ll-mom-meav"></span></div>

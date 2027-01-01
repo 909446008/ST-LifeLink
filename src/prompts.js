@@ -144,6 +144,13 @@ function createBaseDefaults() {
             },
             { id: 'def_sc_usr', role: 'user', enabled: true, content: '当前用户：{{user}}\n剧情时钟：{{time}}\n货币：{{currency}}\n\n【本楼正文】\n{{floorText}}' },
         ],
+        storyDigest: [
+            {
+                id: 'def_sd_sys', role: 'system', enabled: true,
+                content: '你是剧情记忆压缩器。只基于给定有效楼层正文提炼关键事实，不推测、不补设定、不写金额明细。严格输出单个 JSON：{"text":"80~220字摘要，按时间顺序，含人物与关系变化"}',
+            },
+            { id: 'def_sd_usr', role: 'user', enabled: true, content: '剧情时间：{{time}}\n楼层范围：{{fromIdx}}~{{toIdx}}（当前 swipe：{{swipeKey}}）\n【有效正文】\n{{floorText}}' },
+        ],
     };
 }
 

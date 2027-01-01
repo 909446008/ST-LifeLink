@@ -17,12 +17,18 @@ import {
 } from './src/sync-queue.js';
 import { setGateUiHooks, setHostUnloading } from './src/sync-gate.js';
 import { mountSyncPanel, refreshSyncPanel, unmountSyncPanel } from './src/ui-sync-panel.js';
+import { setInjectionDelegate, clearInjectionSnapshotsForChat, resetInjectionSnapshots } from './src/sync-inject.js';
+import { applyDynamicBook, resetAllDynamicBookRuntimes, clearDynamicBook } from './src/dynamic-book.js';
+import { onTimelineSettled, clearTimelineState } from './src/timeline-store.js';
+import { subscribeEcoEvents, clearEcoRuntime } from './src/eco-event-bus.js';
+import { suppressOriginalMvuFormat, restoreOriginalMvuFormat, applyHostedMvuOutput, installMvuReconcileHook, resetMvuRuntime } from './src/mvu-bridge.js';
+import { resetDigestRuntime, resetAllDigestRuntimes } from './src/memory-digest.js';
 
 let syncVisibilityHandler = null;
 let syncUnloadHandlers = null;
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.7.11'; // P5-L12：群成员池与群临时会话样式生效，随 CSS 递增破缓存
+const ASSET_VERSION = '2.7.14'; // 气泡皮肤形状维度生效（styleId → shape → CSS 变量），随 CSS 递增破缓存
 let initialized = false;
 let bridgeUnsub = null;
 let hostThemeObs = null;
@@ -141,68 +147,98 @@ function mountWandMenuEntry() {
     setTimeout(() => obs.disconnect(), 15000);
 }
 
+let hostEventUnsubs = [];
+let activeChatId = '';
+
+function onGenerationFinished() {
+    const ctx = getSTContext();
+    const last = Array.isArray(ctx?.chat) ? ctx.chat[ctx.chat.length - 1] : null;
+    if (last?.mes && !last.is_user) {
+        try { applyHostedMvuOutput('', last.mes); } catch { /* ignore */ }
+    }
+    restoreOriginalMvuFormat('');
+    onHostGenerationEnded();
+    try { syncPromptInjectionToST(); } catch { /* ignore */ }
+}
+
 function bindHostEvents() {
     const ctx = getSTContext();
     const es = ctx?.eventSource;
     const et = ctx?.eventTypes || ctx?.event_types;
+    activeChatId = ctx?.chatId || ctx?.getCurrentChatId?.() || '';
+    const listen = (type, fn) => {
+        if (!es || !type) return;
+        es.on(type, fn);
+        if (typeof es.off === 'function') hostEventUnsubs.push(() => { try { es.off(type, fn); } catch {} });
+    };
+    const chatIdOf = () => String(ctx?.chatId || ctx?.getCurrentChatId?.() || activeChatId || '');
 
     if (es && et) {
-        if (et.GENERATION_STARTED) {
-            es.on(et.GENERATION_STARTED, () => {
-                // 生成开始：冻结注入快照 + 暂停取队列，生成中不取 pendingActions
-                onHostGenerationStarted();
-                syncPromptInjectionToST();
-            });
-        }
-        if (et.GENERATION_ENDED) {
-            es.on(et.GENERATION_ENDED, () => {
-                onHostGenerationEnded();
-            });
-        }
-        if (et.GENERATION_STOPPED) {
-            es.on(et.GENERATION_STOPPED, () => {
-                onHostGenerationEnded();
-            });
-        }
-        if (et.MESSAGE_SENT) {
-            es.on(et.MESSAGE_SENT, () => {
-                onHostMessageSent();
-            });
-        }
-        if (et.MESSAGE_RECEIVED) {
-            es.on(et.MESSAGE_RECEIVED, () => {
-                // 事件只标脏；不再在扫描前 markPendingEventsSynced，不再固定 600ms 延迟
+        listen(et.GENERATION_STARTED, () => {
+            onHostGenerationStarted();
+            try { suppressOriginalMvuFormat(); } catch { /* ignore */ }
+            try { syncPromptInjectionToST(); } catch { /* ignore */ }
+        });
+        listen(et.GENERATION_ENDED, onGenerationFinished);
+        listen(et.GENERATION_STOPPED, onGenerationFinished);
+        listen(et.MESSAGE_SENT, () => { onHostMessageSent(); });
+        listen(et.MESSAGE_RECEIVED, () => {
+            if (!getSettings().enabled) return;
+            onHostMessageReceived();
+            safeRerenderShell();
+            updateFabBadge();
+        });
+        for (const key of ['MESSAGE_SWIPED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPE_DELETED', 'CHAT_BRANCH_CREATED']) {
+            listen(et[key], () => {
                 if (!getSettings().enabled) return;
-                onHostMessageReceived();
-                safeRerenderShell();
-                updateFabBadge();
+                onHostFloorMutation();
+                try { onTimelineSettled(); } catch { /* ignore */ }
             });
         }
-        // 楼层内容变化事件：swipe / 编辑 / 删除 / 更新，仅作加速器，worker 仍以 chat + ledger 对账
-        for (const key of ['MESSAGE_SWIPED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_UPDATED']) {
-            if (et[key]) {
-                es.on(et[key], () => {
-                    if (!getSettings().enabled) return;
-                    onHostFloorMutation();
-                });
+        listen(et.CHAT_CHANGED, () => {
+            const prev = activeChatId;
+            if (prev) {
+                try { clearDynamicBook(prev); } catch {}
+                try { clearInjectionSnapshotsForChat(prev); } catch {}
+                try { resetMvuRuntime(prev); } catch {}
+                try { resetDigestRuntime(prev); } catch {}
+                try { clearEcoRuntime(prev); } catch {}
             }
-        }
-        if (et.CHAT_CHANGED) {
-            es.on(et.CHAT_CHANGED, () => {
-                setTimeout(() => {
-                    pendingResizeRerender = false;
-                    pendingDeferredRerender = false;
-                    triggerSessionResetHooks();
-                    resetSchedulerSessionTimers();
-                    syncContactsFromBubbleBridge();
-                    syncFromMvuToLifeLink();
-                    syncPromptInjectionToST();
-                    renderShellContent();
-                    updateFabBadge();
-                    onHostChatChanged();
-                }, 350);
-            });
-        }
+            // settled 判定：chatId 连续两次采样一致且非加载态，替代硬 350ms
+            let stable = 0;
+            let lastId = '';
+            const settle = () => {
+                const nowId = chatIdOf();
+                if (!nowId || nowId !== lastId) { lastId = nowId; stable = 0; }
+                else stable++;
+                if (stable < 2) return setTimeout(settle, 120);
+                activeChatId = nowId;
+                pendingResizeRerender = false;
+                pendingDeferredRerender = false;
+                triggerSessionResetHooks();
+                resetSchedulerSessionTimers();
+                syncContactsFromBubbleBridge();
+                syncFromMvuToLifeLink();
+                onTimelineSettled(nowId);
+                syncPromptInjectionToST(nowId);
+                renderShellContent();
+                updateFabBadge();
+                onHostChatChanged(nowId);
+            };
+            setTimeout(settle, 120);
+        });
+        listen(et.CHAT_DELETED, (...args) => {
+            const payload = args[0];
+            const cid = typeof payload === 'string' ? payload : (payload?.chatId || chatIdOf());
+            if (!cid) return;
+            try { clearDynamicBook(cid); } catch {}
+            try { clearInjectionSnapshotsForChat(cid); } catch {}
+            try { resetMvuRuntime(cid); } catch {}
+            try { resetDigestRuntime(cid); } catch {}
+            try { clearEcoRuntime(cid); } catch {}
+            clearTimelineState(cid);
+            if (cid === activeChatId) activeChatId = '';
+        });
     }
     syncVisibilityHandler = () => {
         if (typeof document === 'undefined' || document.hidden) return;
@@ -271,6 +307,9 @@ function bootstrap() {
     try {
         ensureFreshStylesheet();
         getSettings();
+        setInjectionDelegate(applyDynamicBook);
+        hostEventUnsubs.push(installMvuReconcileHook());
+        hostEventUnsubs.push(subscribeEcoEvents(() => { safeRerenderShell(); updateFabBadge(); }));
         mountLifeLinkFab();
         mountWandMenuEntry();
         installLifeLinkBridge();
@@ -312,6 +351,11 @@ function bootstrap() {
                     window.removeEventListener('pageshow', syncUnloadHandlers.onPageShow);
                     syncUnloadHandlers = null;
                 }
+                for (const unsub of hostEventUnsubs) { try { unsub?.(); } catch {} }
+                hostEventUnsubs = [];
+                try { resetAllDynamicBookRuntimes(); } catch {}
+                try { resetInjectionSnapshots(); } catch {}
+                try { resetAllDigestRuntimes(); } catch {}
                 try { setHostUnloading(false); } catch { /* ignore */ }
                 try { unmountSyncPanel(); } catch { /* ignore */ }
                 initialized = false;

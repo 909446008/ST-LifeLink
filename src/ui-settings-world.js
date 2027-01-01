@@ -16,6 +16,8 @@ import { renderWorldProfileReport, renderWorldProfileEditor } from './ui-world-p
 import { startWorldProfilePreview, getEffectiveWorldSettings } from './world-profile-session.js';
 import { installWorldPreviewBanner } from './ui-world-preview-banner.js';
 import { createEmptyWorldProfile, normalizeWorldProfile, serializeProfile, deserializeProfile } from './world-profile.js';
+import { installOsStyles } from './ui-os-kit.js';
+import { openOsPanel, closeOsPanel } from './ui-os-session.js';
 
 const SOURCE_LABELS = Object.freeze({
     card: '角色卡',
@@ -40,30 +42,69 @@ const POLICY_LABELS = Object.freeze({ overwrite: '覆盖', 'fill-empty': '只补
 const META_SOURCE_LABELS = Object.freeze({ ai: 'AI 识别', manual: '手动编辑', preset: '作者预置' });
 
 /**
- * 打开报告 / 编辑器的全屏遮罩。返回 { close, overlay }。
- * onApply(domains, { picks }) / onCancel() / onChange(profile)
+ * 打开报告 / 编辑器的非模态窗口（macOS NSPanel / iPadOS & iOS 附着 Sheet）。
+ * 返回 { close, overlay }。onApply(domains, { picks }) / onCancel() / onChange(profile)
  */
 export function openWorldProfileDialog({
     mode = 'report', profile = null, report = null, defaultSelected = null,
     onApply = null, onCancel = null, onChange = null,
 } = {}) {
     if (typeof document === 'undefined') return { close() {}, overlay: null };
-    const stale = document.getElementById('ll-wp-overlay');
-    if (stale) stale.remove();
-    const overlay = document.createElement('div');
-    overlay.id = 'll-wp-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483200;background:rgba(8,10,14,.62);display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto;';
+    installOsStyles();
+    document.getElementById('ll-wp-overlay')?.remove();
+    const hostOverlay = document.getElementById('ll-overlay');
+    const modeOf = hostOverlay
+        ? (hostOverlay.classList.contains('ll-mode-phone') ? 'phone' : hostOverlay.classList.contains('ll-mode-tablet') ? 'tablet' : 'desktop')
+        : 'standalone';
+    const title = mode === 'editor' ? '世界观画像编辑' : '世界观画像识别报告';
+
     const box = document.createElement('div');
-    box.style.cssText = 'width:min(980px,100%);max-height:calc(100vh - 48px);overflow:auto;background:var(--card,#17181c);border:1px solid var(--border,#333);border-radius:16px;box-shadow:0 18px 60px rgba(0,0,0,.45);';
+    box.className = 'll-wp-panel';
+    box.style.cssText = 'display:flex;flex-direction:column;width:100%;height:100%;min-height:0;overflow:hidden;background:var(--ll-card);color:var(--ll-fg);';
     const bar = document.createElement('div');
-    bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border,#333);position:sticky;top:0;background:var(--card,#17181c);z-index:2;';
-    bar.innerHTML = `<b style="font-size:14px;">${mode === 'editor' ? '世界观画像编辑' : '世界观画像识别报告'}</b><button type="button" class="ll-btn-xs" data-wp-close>关闭</button>`;
+    bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--ll-border-soft);position:sticky;top:0;background:var(--ll-panel);z-index:2;flex:0 0 auto;';
+    bar.innerHTML = `${modeOf === 'desktop' ? '<span></span>' : `<b style="font-size:14px;">${escapeHtml(title)}</b>`}<button type="button" class="ll-btn-xs" data-wp-close>关闭</button>`;
     const mount = document.createElement('div');
     mount.id = 'll-wp-mount';
+    mount.style.cssText = 'flex:1 1 auto;min-height:0;overflow:auto;';
     box.append(bar, mount);
-    overlay.appendChild(box);
-    document.body.appendChild(overlay);
 
+    const overlay = document.createElement('div');
+    overlay.id = 'll-wp-overlay';
+    let cleanup = () => {};
+    if (modeOf === 'desktop' && hostOverlay) {
+        const panelId = 'world_profile_dialog';
+        const stage = document.getElementById('ll-stage');
+        const rect = stage?.getBoundingClientRect();
+        const panel = openOsPanel({
+            id: panelId, title, html: '', width: 880, height: 620,
+            x: Math.max(16, Math.round(((rect?.width || 1100) - 880) / 2)),
+            y: Math.max(36, Math.round(((rect?.height || 680) - 620) / 2)),
+            stageEl: stage,
+            onMount: (body) => { body.style.padding = '0'; body.appendChild(box); },
+        });
+        if (panel) panel.id = 'll-wp-overlay';
+        overlay.dataset.mode = 'panel';
+        cleanup = () => closeOsPanel(panelId);
+    } else if (hostOverlay) {
+        const sheetHost = document.createElement('div');
+        sheetHost.className = `ll-os-sheet-host is-${modeOf}`;
+        const sheet = document.createElement('div');
+        sheet.className = 'll-os-sheet';
+        sheet.style.cssText = 'height:90%;max-height:90%;';
+        sheet.appendChild(box);
+        sheetHost.appendChild(sheet);
+        sheetHost.addEventListener('click', (ev) => { if (ev.target === sheetHost) { close(); fireCancel(); } });
+        overlay.appendChild(sheetHost);
+        hostOverlay.appendChild(overlay);
+        cleanup = () => overlay.remove();
+    } else {
+        // 酒馆主界面独立调用：无黑幕的悬浮面板
+        overlay.style.cssText = 'position:fixed;top:48px;right:24px;z-index:100140;width:min(980px,calc(100vw - 48px));height:min(80vh,720px);border:1px solid var(--ll-border,#333);border-radius:14px;box-shadow:0 18px 60px rgba(0,0,0,.45);';
+        overlay.appendChild(box);
+        document.body.appendChild(overlay);
+        cleanup = () => overlay.remove();
+    }
     const fireCancel = () => { if (typeof onCancel === 'function') onCancel(); };
     const onKey = (ev) => {
         if (ev.key !== 'Escape') return;
@@ -72,7 +113,7 @@ export function openWorldProfileDialog({
         fireCancel();
     };
     const close = () => {
-        try { overlay.remove(); } catch { /* ignore */ }
+        try { cleanup(); } catch { /* ignore */ }
         document.removeEventListener('keydown', onKey, true);
     };
     document.addEventListener('keydown', onKey, true);

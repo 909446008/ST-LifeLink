@@ -2,153 +2,16 @@
  * ST-LifeLink · 生活效率应用 v2.3（日历转发至 ui-calendar.js / 备忘录待办排程联动 / 钱包背包与挂闲鱼直达）
  */
 
-import { escapeHtml, uid, bindSoftConfirm } from './utils.js';
+import { escapeHtml } from './utils.js';
 import { formatWorldMoney } from './world-profile-session.js';
 import { getChatState, saveChatState, adjustWallet, upsertBackpackItem, recordPendingStoryEvent } from './storage.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
-import { openFormDialog } from './ui-dialog.js';
 import { generateQuest, rollInitialWalletBalance } from './life-engine.js';
 import { enqueueGenerateQuest, enqueueRollWallet } from './gate-wiring.js';
 import { listItemToXianyu } from './commerce-engine.js';
-import { getListLayout } from './ui-size-class.js';
 export { renderCalendarApp } from './ui-calendar.js';
-
-let selectedNoteId = '';
-let noteMobileDetail = false;
-
-export function renderNotesApp(root, { rerender, notify }) {
-    const st = getChatState();
-    const layout = getListLayout(root);
-    if (selectedNoteId && !st.notes.some((n) => n.id === selectedNoteId)) selectedNoteId = '';
-    const stacked = layout.stacked;
-
-    const addNote = async () => {
-        const res = await openFormDialog({
-            title: '新建备忘录',
-            fields: [
-                { name: 'title', label: '标题 / 待办', required: true },
-                { name: 'content', label: '补充内容', type: 'textarea', rows: 3 },
-            ],
-            submitText: '保存',
-        });
-        if (!res?.title) return;
-        const created = { id: uid('nt'), title: res.title, content: res.content || '', isTodo: true, done: false, updatedAt: Date.now(), source: 'user' };
-        st.notes.unshift(created);
-        selectedNoteId = created.id;
-        recordPendingStoryEvent(`你在手机备忘录记下：「${res.title}」`, { type: 'note' });
-        saveChatState(); syncPromptInjectionToST(); rerender();
-    };
-
-    const planNote = async (n) => {
-        const res = await openFormDialog({
-            title: `排入日历 · ${n.title}`,
-            fields: [
-                { name: 'date', label: '日期 (YYYY-MM-DD)', value: n.dueDate || st.worldTime.date, required: true },
-                { name: 'time', label: '时间（可选）', placeholder: '如 14:00' },
-            ],
-            submitText: '排入日历',
-        });
-        if (!res?.date) return;
-        n.dueDate = res.date;
-        st.calendar.push({ id: uid('cal'), date: res.date, time: res.time || '', title: n.title, note: n.content || '', relatedName: '', noteId: n.id, done: false, source: 'user' });
-        st.calendar.sort((a, b) => `${a.date} ${a.time || '99:99'}`.localeCompare(`${b.date} ${b.time || '99:99'}`));
-        saveChatState(); notify?.(`已安排到 ${res.date}`); rerender();
-    };
-
-    const removeNote = (btn, n) => bindSoftConfirm(btn, () => {
-        st.notes = st.notes.filter((x) => x.id !== n.id);
-        saveChatState();
-        if (selectedNoteId === n.id) selectedNoteId = '';
-        noteMobileDetail = false;
-        rerender();
-    });
-
-    function bindNoteRow(row, n) {
-        row.querySelector('input').onchange = (e) => { n.done = e.target.checked; saveChatState(); rerender(); };
-        const planBtn = row.querySelector('[data-a="plan"]');
-        if (planBtn) planBtn.onclick = (e) => { e.stopPropagation(); planNote(n); };
-        const delBtn = row.querySelector('.ll-btn-danger');
-        if (delBtn) removeNote(delBtn, n);
-        row.onclick = (e) => {
-            if (e.target.closest?.('button, input')) return;
-            selectedNoteId = n.id;
-            noteMobileDetail = true;
-            rerender();
-        };
-    }
-
-    function paintList(container) {
-        container.innerHTML = `<div class="ll-pane ll-nt-pane"><div class="ll-pane-head"><b>备忘录与待办</b><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-nt-add">新建</button></div><div class="ll-list" id="ll-nt-list"></div></div>`;
-        container.querySelector('#ll-nt-add').onclick = addNote;
-        const listEl = container.querySelector('#ll-nt-list');
-        if (!st.notes.length) { listEl.innerHTML = '<div class="ll-empty-sm">暂无备忘录</div>'; return; }
-        st.notes.forEach((n) => {
-            const row = document.createElement('div');
-            row.className = `ll-card-row ll-nt-item ${n.done ? 'is-done' : ''}${selectedNoteId === n.id ? ' is-sel' : ''}`;
-            row.dataset.id = n.id;
-            row.innerHTML = `
-                <input type="checkbox" ${n.done ? 'checked' : ''} />
-                <div class="ll-row-main">
-                    <div class="ll-row-title"><b>${escapeHtml(n.title)}</b>${n.dueDate ? `<span class="ll-note-due">已排 ${escapeHtml(n.dueDate)}</span>` : ''}</div>
-                    ${n.content ? `<small>${escapeHtml(n.content)}</small>` : ''}
-                </div>
-                <div class="ll-row-acts">
-                    ${!n.done ? '<button type="button" class="ll-btn-xs" data-a="plan">排日期</button>' : ''}
-                    <button type="button" class="ll-btn-xs ll-btn-danger">删除</button>
-                </div>
-            `;
-            bindNoteRow(row, n);
-            listEl.appendChild(row);
-        });
-    }
-
-    function paintDetail(container, n) {
-        container.innerHTML = `
-            <div class="ll-pane ll-nt-detailpane">
-                <div class="ll-pane-head">
-                    ${stacked ? '<button type="button" class="ll-btn-xs" id="ll-nt-back">‹ 备忘录</button>' : ''}
-                    <b>${escapeHtml(n.title)}</b>
-                </div>
-                <div class="ll-nt-detail-body">
-                    <label class="ll-nt-check"><input type="checkbox" ${n.done ? 'checked' : ''} /><span>${n.done ? '已完成' : '未完成'}</span></label>
-                    <div class="ll-nt-content">${n.content ? escapeHtml(n.content) : '（无补充内容）'}</div>
-                    ${n.dueDate ? `<div class="ll-note-due">已排 ${escapeHtml(n.dueDate)}</div>` : ''}
-                    <div class="ll-nt-detail-acts">
-                        ${!n.done ? '<button type="button" class="ll-btn-xs" data-a="plan">排日期</button>' : ''}
-                        <button type="button" class="ll-btn-xs ll-btn-danger">删除</button>
-                    </div>
-                </div>
-            </div>
-        `;
-        const backBtn = container.querySelector('#ll-nt-back');
-        if (backBtn) backBtn.onclick = () => { noteMobileDetail = false; rerender(); };
-        container.querySelector('.ll-nt-check input').onchange = (e) => { n.done = e.target.checked; saveChatState(); rerender(); };
-        const planBtn = container.querySelector('[data-a="plan"]');
-        if (planBtn) planBtn.onclick = () => planNote(n);
-        removeNote(container.querySelector('.ll-btn-danger'), n);
-    }
-
-    if (stacked) {
-        const selected = noteMobileDetail ? st.notes.find((n) => n.id === selectedNoteId) : null;
-        if (selected) { paintDetail(root, selected); return; }
-        noteMobileDetail = false;
-        paintList(root);
-        return;
-    }
-
-    const selected = st.notes.find((n) => n.id === selectedNoteId) || null;
-    root.innerHTML = `
-        <div class="ll-nt-wrap" data-layout="${layout.mode}">
-            <section class="ll-nt-side" id="ll-nt-side"></section>
-            <section class="ll-nt-detail" id="ll-nt-detail"></section>
-        </div>
-    `;
-    paintList(root.querySelector('#ll-nt-side'));
-    const detailEl = root.querySelector('#ll-nt-detail');
-    if (selected) paintDetail(detailEl, selected);
-    else detailEl.innerHTML = '<div class="ll-pane ll-nt-detailpane"><div class="ll-empty-sm">从左侧选择备忘录查看内容</div></div>';
-}
+export { renderNotesApp } from './ui-notes-hig.js';
 
 export function renderBagWalletApp(root, { rerender, notify, openApp }) {
     const st = getChatState();

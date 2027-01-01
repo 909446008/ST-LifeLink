@@ -35,6 +35,9 @@ import { syncFromMvuToLifeLink } from './mvu-sync.js';
 import { parseWorldTimeText, applyWorldTimePatch } from './world-clock.js';
 import { isContactFrozen } from './social-relations.js';
 import { pushQqFriendNotice } from './qq-members.js';
+import { rollbackEcoFrom } from './eco-event-bus.js';
+import { rollbackDigestsFrom, scheduleMemoryDigest } from './memory-digest.js';
+import { rebuildCommittedState } from './timeline-store.js';
 
 const runtimes = new Map();
 const listeners = new Set();
@@ -295,6 +298,9 @@ export function resolveFloorChange(choice, { chatId = '', notifyOnly = false } =
             : 0;
         const produced = collectProducedMessageIds(st, Number.isFinite(earliestAffected) && earliestAffected > 0 ? earliestAffected : pc.at);
         const tombstoned = tombstoneFloorArtifacts(st, pc.minIdx, { producedMessageIds: produced, floorKey: String(pc.minIdx) });
+        const ecoReverted = rollbackEcoFrom(cid, pc.minIdx);
+        const digestsReverted = rollbackDigestsFrom(st, pc.minIdx);
+        rebuildCommittedState(cid, { save: false });
         for (const key of Object.keys(st.scanLedger)) {
             if (Number(key) >= pc.minIdx) delete st.scanLedger[key];
         }
@@ -313,7 +319,7 @@ export function resolveFloorChange(choice, { chatId = '', notifyOnly = false } =
             app: 'sync',
         }, cid);
         schedulePump(cid, { force: true });
-        return { choice: 'revert', revertedEntries: revRes.revertedEntries, skipped: revRes.skipped, tombstoned };
+        return { choice: 'revert', revertedEntries: revRes.revertedEntries, skipped: revRes.skipped, tombstoned, ecoReverted, digestsReverted };
     }
 
     // keep：更新指纹为新内容、清冻结、重扫新楼；受影响楼的旧账不再保留（避免日后二次回退误删已认可的写入）
@@ -660,7 +666,10 @@ export function onHostGenerationEnded(chatId = '') {
 }
 
 export function onHostMessageReceived(chatId = '') {
-    markDirty(resolveChatId(chatId));
+    const id = resolveChatId(chatId);
+    markDirty(id);
+    rebuildCommittedState(id);
+    scheduleMemoryDigest(id);
 }
 
 export function onHostMessageSent(chatId = '') {
@@ -670,6 +679,7 @@ export function onHostMessageSent(chatId = '') {
 export function onHostFloorMutation(chatId = '') {
     const id = resolveChatId(chatId);
     try { verifyLedger(id); } catch { /* ignore */ }
+    rebuildCommittedState(id);
     markDirty(id);
 }
 

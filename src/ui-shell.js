@@ -2,7 +2,7 @@
  * ST-LifeLink · 三端苹果风操作系统外壳（iOS 主屏 / iPadOS 横屏桌面 / macOS 多窗口）+ 极简 L 悬浮球
  */
 
-import { escapeHtml, formatWorldClock, isMobileViewport } from './utils.js';
+import { escapeHtml, formatWorldClock, isMobileViewport, normalizeName } from './utils.js';
 import { getWorldAppLabel, isWorldAppVisible, formatWorldMoney } from './world-profile-session.js';
 import { detectDeviceClass, readSharedFormFactor, resolveFormFactor, observeContainer } from './form-factor.js';
 import { getSettings, saveSettings } from './settings.js';
@@ -20,11 +20,22 @@ import { renderQqApp } from './ui-qq.js';
 import { renderTiebaApp } from './ui-tieba.js';
 import { renderDouyinApp } from './ui-douyin.js';
 import { renderContactsApp } from './ui-contacts.js';
-import { renderCalendarApp, renderNotesApp, renderBagWalletApp } from './ui-life.js';
+import { renderCalendarApp, renderNotesApp } from './ui-life.js';
+import { renderWalletHigApp } from './ui-wallet-hig.js';
+import { renderMvuApp } from './ui-mvu-app.js';
 import { renderTaobaoApp, renderXianyuApp, setCommerceSubView } from './ui-commerce.js';
 import { renderSettingsApp } from './ui-settings.js';
 import { renderMapShellApp, renderRideShellApp, renderFoodShellApp } from './ui-geo-shells.js';
 import { refreshLiveWorldTime } from './world-clock.js';
+import { installOsStyles, startOsEventSource, stopOsEventSource, closeOsPopover, osToast, installOsEntityDelegates, osOn } from './ui-os-kit.js';
+import { renderOsChrome, syncOsChromeTime, renderOsDock, disposeOsChrome } from './ui-os-chrome.js';
+import { renderOsWidgets, syncWidgetNodes, handleOsWidgetCommand, disposeOsWidgets } from './ui-os-widgets.js';
+import { closeHigMenu } from './ui-hig-kit.js';
+import { clearCustomBubbleCss } from './ui-bskin-css.js';
+import {
+    osPushApp, osRemoveApp, osCloseAllApps, handleOsEscape, handleOsDesktopClick,
+    installOsSessionHooks, disposeOsSession, closeAllOsPanels,
+} from './ui-os-session.js';
 import { registerAppOpener, registerVoiceSynthesizer } from './app-registry.js';
 import { getAppBadgeCount, getTotalBadgeCount } from './badges.js';
 import { getSyncState } from './sync-queue.js';
@@ -34,6 +45,7 @@ import {
     getOpenDesktopWindows,
     getFocusedDesktopAppId,
     openOrFocusDesktopWindow,
+    closeDesktopWindow,
     tileDesktopWindows,
     renderDesktopWindows,
     bindOuterShellDragResize,
@@ -59,6 +71,7 @@ const APPS = [
     { id: 'map', label: '地图', bg: APP_ICON_BG.map, shellOnly: true },
     { id: 'ride', label: '打车', bg: APP_ICON_BG.ride, shellOnly: true },
     { id: 'food', label: '外卖', bg: APP_ICON_BG.food, shellOnly: true },
+    { id: 'mvu', label: '角色卡变量', bg: APP_ICON_BG.settings },
     { id: 'settings', label: '设置', bg: APP_ICON_BG.settings },
 ];
 
@@ -95,6 +108,7 @@ let liveClockTimer = null;
 let shellEscHandler = null;
 let phoneStatusExpanded = true; // 手机状态卡折叠态：本次会话记忆，不持久化
 let phoneTabBar = { tabs: [], active: '', visible: false, onSelect: null };
+let desktopGuideShown = false;
 
 const PHONE_APP_GROUPS = [
     { title: '社交', ids: ['wechat', 'qq', 'contacts', 'tieba', 'douyin'] },
@@ -144,7 +158,7 @@ function renderPhoneTabs() {
     if (!show) { box.innerHTML = ''; return; }
     box.innerHTML = phoneTabBar.tabs.map((t) => `
         <button type="button" class="ll-phone-tab ${t.id === phoneTabBar.active ? 'is-on' : ''}" data-ptab="${t.id}">
-            <span>${escapeHtml(t.label)}</span>${Number(t.badge) > 0 ? `<i class="ll-badge">${t.badge > 99 ? '99+' : t.badge}</i>` : ''}
+            ${t.iconHtml ? `<span class="ll-hig-tab-ico">${t.iconHtml}</span>` : ''}<span>${escapeHtml(t.label)}</span>${Number(t.badge) > 0 ? `<i class="ll-badge">${t.badge > 99 ? '99+' : t.badge}</i>` : ''}
         </button>
     `).join('');
     box.querySelectorAll('[data-ptab]').forEach((b) => {
@@ -250,9 +264,10 @@ function carryShellStateForModeChange(fromMode, toMode) {
     if (toMode === 'desktop') {
         resetTabletMultitask();
         const meta = carryId ? APPS.find((a) => a.id === carryId) : null;
-        if (meta) openOrFocusDesktopWindow(meta, overlayEl.querySelector('#ll-stage')?.getBoundingClientRect());
+        if (meta) { osPushApp(carryId); openOrFocusDesktopWindow(meta, overlayEl.querySelector('#ll-stage')?.getBoundingClientRect()); }
     } else {
         activeApp = carryId && APPS.some((a) => a.id === carryId) ? carryId : '';
+        if (activeApp) osPushApp(activeApp);
     }
 }
 
@@ -355,8 +370,15 @@ export function showPhoneBanner({ title, body, app = '', peerNorm = '', subView 
 
 export function closeLifeLinkShell() {
     closeActiveCustomSelect();
+    closeOsPopover();
+    closeHigMenu();
+    stopOsEventSource();
+    disposeOsChrome();
+    disposeOsWidgets();
+    disposeOsSession();
     stopTtsPlayback();
     disposeWeChatTimers();
+    clearCustomBubbleCss();
     if (shellEscHandler) { document.removeEventListener('keydown', shellEscHandler); shellEscHandler = null; }
     document.removeEventListener('focusout', onShellFocusOut, true);
     if (focusFlushTimer) { clearTimeout(focusFlushTimer); focusFlushTimer = null; }
@@ -384,44 +406,34 @@ function appIconHtml(a, _unread = 0, running = false) {
     `;
 }
 
+function syncDockCalendar() {
+    if (!overlayEl) return;
+    const date = getChatState().worldTime?.date || '';
+    const el = overlayEl.querySelector('#ll-dock [data-os-dock="calendar"] .ll-app-ico');
+    if (!el || el.dataset.osCalDate === date) return;
+    el.dataset.osCalDate = date;
+    const badge = el.querySelector('.ll-ico-badge')?.outerHTML || '';
+    el.innerHTML = renderAppIconInner('calendar', getChatState().worldTime) + badge;
+}
+
 function syncFocusLabel() {
     if (!overlayEl) return;
-    const focusEl = overlayEl.querySelector('#ll-focus-app');
-    if (!focusEl) return;
     const mode = getEffectiveShellMode();
-    const curId = mode === 'desktop' ? getFocusedDesktopAppId() : activeApp;
-    const apps = shellApps();
-    const meta = apps.find((a) => a.id === curId);
-    if (mode === 'tablet') {
-        const splitMeta = apps.find((a) => a.id === getTabletSplitAppId());
-        focusEl.textContent = splitMeta ? `${meta?.label || '主屏幕'} · ${splitMeta.label}` : (meta?.label || '主屏幕');
-        focusEl.style.display = 'inline';
-    } else {
-        focusEl.textContent = meta ? meta.label : (mode === 'desktop' ? '桌面' : '主屏幕');
-        focusEl.style.display = mode === 'desktop' ? 'inline' : 'none';
-    }
     if (mode === 'desktop') {
         const focused = getFocusedDesktopAppId();
         overlayEl.querySelectorAll('#ll-mac-wins .ll-mac-win').forEach((el) => {
             el.classList.toggle('is-focused', el.dataset.winApp === focused);
         });
     }
+    syncOsChromeTime();
+    syncDockCalendar();
 }
 
 function syncShellChromeOnly() {
     if (!overlayEl) return;
-    const st = getChatState();
-    const mode = getEffectiveShellMode();
-    const clockEl = overlayEl.querySelector('#ll-clock');
-    if (clockEl) {
-        clockEl.textContent = mode === 'phone' ? (st.worldTime.time || '09:30') : formatWorldClock(st.worldTime);
-    }
-    const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
-    if (qBtn && mode === 'desktop') {
-        qBtn.textContent = '组件';
-        qBtn.classList.toggle('active', getSettings().desktopWidgets?.visible !== false);
-        syncDesktopWidgetsContent(overlayEl.querySelector('#ll-mac-widgets'));
-    }
+    syncOsChromeTime();
+    syncWidgetNodes();
+    syncDockCalendar();
     updateFabBadge();
 }
 
@@ -448,6 +460,7 @@ function renderAppInto(appId, container) {
         openApp: (id) => {
             const meta = shellApps().find((a) => a.id === id);
             if (!meta) return;
+            osPushApp(id);
             if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(meta, overlayEl?.querySelector('#ll-stage')?.getBoundingClientRect());
             else activeApp = id;
             renderShellContent();
@@ -481,10 +494,11 @@ function renderAppInto(appId, container) {
     else if (appId === 'notes') renderNotesApp(container, deps);
     else if (appId === 'taobao') renderTaobaoApp(container, deps);
     else if (appId === 'xianyu') renderXianyuApp(container, deps);
-    else if (appId === 'wallet') renderBagWalletApp(container, deps);
+    else if (appId === 'wallet') renderWalletHigApp(container, deps);
     else if (appId === 'map') renderMapShellApp(container, deps);
     else if (appId === 'ride') renderRideShellApp(container, deps);
     else if (appId === 'food') renderFoodShellApp(container, deps);
+    else if (appId === 'mvu') renderMvuApp(container, deps);
     else renderSettingsApp(container, deps);
 }
 
@@ -505,32 +519,6 @@ export function renderShellContent() {
     overlayEl.className = `ll-overlay ll-mode-${mode}${!activeApp && mode !== 'desktop' ? ' is-homescreen' : ''}`;
     applyLifeLinkTheme(overlayEl, fabEl);
 
-    const clockEl = overlayEl.querySelector('#ll-clock');
-    if (clockEl) {
-        clockEl.textContent = mode === 'phone'
-            ? (st.worldTime.time || '09:30')
-            : formatWorldClock(st.worldTime);
-    }
-    const brandEl = overlayEl.querySelector('.ll-apple-mark');
-    if (brandEl) brandEl.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
-    syncFocusLabel();
-
-    const curThemeMode = s.themeMode || 'auto';
-    const themeSeg = overlayEl.querySelector('#ll-theme-seg');
-    if (themeSeg) themeSeg.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
-    overlayEl.querySelectorAll('#ll-theme-seg button').forEach((b) => b.classList.toggle('active', b.dataset.tm === curThemeMode));
-    const tileBtn = overlayEl.querySelector('#ll-tile-btn');
-    if (tileBtn) tileBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
-    const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
-    if (qBtn) {
-        const vis = s.desktopWidgets?.visible !== false;
-        qBtn.style.display = mode === 'desktop' ? 'inline-flex' : 'none';
-        qBtn.classList.toggle('active', vis);
-        qBtn.textContent = '组件';
-    }
-    const island = overlayEl.querySelector('#ll-island');
-    if (island) island.style.display = 'none'; // 胶囊通知改走状态栏 / 安全区下方，不保留灵动岛占位
-
     const stage = overlayEl.querySelector('#ll-stage');
     const dock = overlayEl.querySelector('#ll-dock');
     const homeBar = overlayEl.querySelector('#ll-home-bar');
@@ -539,73 +527,151 @@ export function renderShellContent() {
     const openApp = (id) => {
         const meta = apps.find((a) => a.id === id);
         if (!meta) return;
+        osPushApp(id);
         if (mode === 'desktop') openOrFocusDesktopWindow(meta, stage.getBoundingClientRect());
         else activeApp = id;
         renderShellContent();
     };
 
+    const osAction = (action, payload) => {
+        const ss = getSettings();
+        if (action === 'open-app') openApp(payload);
+        else if (action === 'close-app' || action === 'close-current') {
+            const id = action === 'close-current' ? (mode === 'desktop' ? getFocusedDesktopAppId() : activeApp) : payload;
+            if (mode === 'desktop' && id) closeDesktopWindow(id);
+            else if (id && id === activeApp) activeApp = '';
+            osRemoveApp(id);
+            renderShellContent();
+        } else if (action === 'close-all') {
+            osCloseAllApps({
+                onCloseAll: () => {
+                    for (const w of [...getOpenDesktopWindows()]) closeDesktopWindow(w.appId);
+                    closeAllOsPanels();
+                    activeApp = '';
+                    stage.querySelector('#ll-mac-wins')?.classList.remove('is-desktop-hidden');
+                    renderShellContent();
+                },
+            });
+        } else if (action === 'quit-shell') closeLifeLinkShell();
+        else if (action === 'show-desktop') handleOsDesktopClick({ mode, onGoHome: () => { activeApp = ''; renderShellContent(); } });
+        else if (action === 'toggle-widgets') {
+            if (!ss.desktopWidgets) ss.desktopWidgets = { visible: true };
+            ss.desktopWidgets.visible = ss.desktopWidgets.visible === false;
+            saveSettings(); renderShellContent();
+        } else if (action === 'tile-windows') {
+            tileDesktopWindows(stage.getBoundingClientRect()); renderShellContent();
+        } else if (action === 'set-theme' || action === 'cycle-theme') {
+            const order = ['auto', 'light', 'dark'];
+            const tm = action === 'set-theme' ? payload : order[(order.indexOf(ss.themeMode || 'auto') + 1) % order.length];
+            ss.themeMode = tm;
+            if (tm === 'light' || tm === 'dark') { ss.themeManual = tm; ss.followBubbleTheme = false; }
+            saveSettings(); syncLifeLinkThemeNow();
+        } else if (action === 'minimize-current') {
+            const id = getFocusedDesktopAppId();
+            if (id) { const w = getOpenDesktopWindows().find((x) => x.appId === id); if (w) { w.minimized = true; renderShellContent(); } }
+        } else if (action === 'multitask') {
+            osToast('后台应用已就绪 · 点击图标切换');
+        } else if (action === 'search') {
+            osToast('聚焦搜索：点击 Dock 图标打开应用');
+        } else if (action === 'trash') {
+            osToast('废纸篓为空');
+        } else if (action === 'nextday' || action === 'pause' || action === 'today') {
+            handleOsWidgetCommand(action);
+        }
+    };
+
+    renderOsChrome(overlayEl, {
+        getMode: () => mode,
+        getFocusApp: () => (mode === 'desktop' ? getFocusedDesktopAppId() : activeApp),
+        getFocusLabel: () => {
+            const curId = mode === 'desktop' ? getFocusedDesktopAppId() : activeApp;
+            const meta = apps.find((a) => a.id === curId);
+            if (mode === 'tablet') {
+                const splitMeta = apps.find((a) => a.id === getTabletSplitAppId());
+                return splitMeta ? `${meta?.label || '主屏幕'} · ${splitMeta.label}` : (meta?.label || '主屏幕');
+            }
+            return meta ? meta.label : (mode === 'desktop' ? '访达' : '主屏幕');
+        },
+        getClockTime: () => getChatState().worldTime?.time || '09:30',
+        getClockDate: () => `${getChatState().worldTime?.date || ''} ${getChatState().worldTime?.weekday || ''}`.trim(),
+        getThemeMode: () => s.themeMode || 'auto',
+        getWidgetsVisible: () => s.desktopWidgets?.visible !== false,
+        onAction: osAction,
+    });
+
     if (mode === 'desktop') {
         homeBar.style.display = 'none';
         dock.style.display = 'flex';
+        const appsWithIcons = apps.map((a) => ({ ...a, iconInner: renderAppIconInner(a.id, st.worldTime) }));
         const runningIds = new Set(getOpenDesktopWindows().map((w) => w.appId));
-        dock.innerHTML = DOCK_IDS.desktop.map((id) => apps.find((a) => a.id === id)).filter(Boolean)
-            .map((a) => appIconHtml(a, unread, runningIds.has(a.id))).join('');
+        renderOsDock(dock, {
+            mode, apps: appsWithIcons, runningIds, badgeOf: getAppBadgeCount,
+            onAction: osAction, guide: !desktopGuideShown,
+        });
+        desktopGuideShown = true;
         stage.innerHTML = '<div class="ll-mac-widgets-layer" id="ll-mac-widgets"></div><div class="ll-mac-wins-layer" id="ll-mac-wins"></div>';
-        renderDesktopWidgetsLayer(stage.querySelector('#ll-mac-widgets'), stage, {
-            openApp,
-            rerender: () => renderShellContent(),
-            notify: showToastNotice,
+        renderOsWidgets(stage.querySelector('#ll-mac-widgets'), stage, {
+            getMode: () => 'desktop', onOpenApp: openApp, onRerender: () => renderShellContent(),
         });
         const winsEl = stage.querySelector('#ll-mac-wins');
-        // 窗口状态变化（开/关/最小化/最大化/跨档缩放）只定向刷新窗口层 + Dock 运行点，
-        // 不重建整个壳（组件层/菜单栏/Dock 结构保持不动，避免闪烁与输入焦点丢失）
+        const syncDockRunning = () => {
+            const running = new Set(getOpenDesktopWindows().map((w) => w.appId));
+            dock.querySelectorAll('[data-os-dock]').forEach((btn) => {
+                const id = btn.dataset.osDock;
+                const has = running.has(id);
+                const dot = btn.querySelector('.ll-run-dot');
+                if (has && !dot) btn.insertAdjacentHTML('beforeend', '<i class="ll-run-dot"></i>');
+                if (!has && dot) dot.remove();
+            });
+            syncDockCalendar();
+        };
+        // 窗口状态变化只定向刷新窗口层 + Dock 运行点，不重建组件/菜单栏/Dock
         const refreshDesktopStage = () => {
             renderDesktopWindows(winsEl, {
                 renderAppContent: renderAppInto,
                 onStateChange: refreshDesktopStage,
                 onFocusChange: syncFocusLabel,
             });
-            const running = new Set(getOpenDesktopWindows().map((w) => w.appId));
-            dock.querySelectorAll('.ll-app-tile[data-open-app]').forEach((btn) => {
-                const has = running.has(btn.dataset.openApp);
-                const dot = btn.querySelector('.ll-run-dot');
-                if (has && !dot) btn.insertAdjacentHTML('beforeend', '<i class="ll-run-dot"></i>');
-                if (!has && dot) dot.remove();
-            });
-            const tip = winsEl.querySelector('.ll-mac-desktop-empty');
-            const anyVisible = getOpenDesktopWindows().some((w) => !w.minimized);
-            if (anyVisible) { tip?.remove(); }
-            else if (!tip) {
-                const t = document.createElement('div');
-                t.className = 'll-mac-desktop-empty';
-                t.innerHTML = '<span class="ll-mac-empty-mark">L</span><p>点按 Dock 打开应用</p>';
-                t.setAttribute('role', 'note');
-                winsEl.appendChild(t);
-            }
+            syncDockRunning();
         };
         renderDesktopWindows(winsEl, {
             renderAppContent: renderAppInto,
             onStateChange: refreshDesktopStage,
             onFocusChange: syncFocusLabel,
         });
-        if (!winsEl.children.length) {
-            const tip = document.createElement('div');
-            tip.className = 'll-mac-desktop-empty';
-            tip.innerHTML = '<span class="ll-mac-empty-mark">L</span><p>点按 Dock 打开应用</p>';
-            tip.setAttribute('role', 'note');
-            winsEl.appendChild(tip);
+        syncDockRunning();
+        if (!stage.dataset.osStageBound) {
+            stage.dataset.osStageBound = '1';
+            stage.addEventListener('click', (e) => {
+                if (e.target.closest('.ll-mac-win, .ll-os-panel, .ll-os-widget, .ll-os-dock, .ll-os-w-add, button, input, a')) return;
+                handleOsDesktopClick({
+                    mode: getEffectiveShellMode(),
+                    onHideDesktopApps: () => stage.querySelector('#ll-mac-wins')?.classList.add('is-desktop-hidden'),
+                    onRestoreDesktopApps: () => stage.querySelector('#ll-mac-wins')?.classList.remove('is-desktop-hidden'),
+                    onGoHome: () => { activeApp = ''; renderShellContent(); },
+                });
+            });
         }
         restoreScrollPositions(stage, scrollSnap);
     } else if (!activeApp) {
         homeBar.style.display = 'none';
         if (mode === 'tablet') {
             renderTabletHome(stage, dock, { st, apps, dockIds: DOCK_IDS.tablet, unread, appIconHtml, openApp, rerender: () => renderShellContent(), notify: showToastNotice });
+            const ov = stage.querySelector('.ll-tab-overview');
+            if (ov) {
+                ov.innerHTML = '<div id="ll-os-widgets"></div><div class="ll-tab-ov-tip">从左侧选择应用，或点底部 Dock 快速切换；顶部「⋯」可开启分屏。</div>';
+                renderOsWidgets(ov.querySelector('#ll-os-widgets'), stage, {
+                    getMode: () => 'tablet', onOpenApp: openApp, onRerender: () => renderShellContent(),
+                });
+            }
         } else {
             dock.style.display = 'flex';
             const dockSet = new Set(DOCK_IDS.phone);
-            const dockApps = apps.filter((a) => dockSet.has(a.id));
             const syncSummary = getReadOnlySyncSummary();
-            dock.innerHTML = dockApps.map((a) => appIconHtml(a, unread, false)).join('');
+            renderOsDock(dock, {
+                mode, apps: apps.map((a) => ({ ...a, iconInner: renderAppIconInner(a.id, st.worldTime) })),
+                badgeOf: getAppBadgeCount, onAction: osAction, guide: false,
+            });
             const groupHtml = PHONE_APP_GROUPS.map((g) => {
                 const items = g.ids.map((id) => apps.find((a) => a.id === id)).filter((a) => a && !dockSet.has(a.id));
                 if (!items.length) return '';
@@ -626,19 +692,14 @@ export function renderShellContent() {
             stage.innerHTML = `
                 <div class="ll-homescreen ll-hs-phone ll-hs-phone-bplus">
                     <div class="ll-ph-status" id="ll-phone-status"></div>
-                    <div class="ll-hs-widgets">
-                        <div class="ll-widget-card">
-                            <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
-                            <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
-                            <div class="ll-wid-row"><span>零钱 ${st.wallet.initialized ? escapeHtml(formatWorldMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
-                        </div>
-                        ${buildQuestWidgetHtml(st, 'phone')}
-                    </div>
+                    <div id="ll-os-widgets"></div>
                     ${groupHtml}
                 </div>
             `;
+            renderOsWidgets(stage.querySelector('#ll-os-widgets'), stage, {
+                getMode: () => 'phone', onOpenApp: openApp, onRerender: () => renderShellContent(),
+            });
             renderPhoneStatusCard(stage, st, syncSummary);
-            bindQuestWidgetEvents(stage, { rerender: () => renderShellContent(), notify: showToastNotice });
         }
     } else if (mode === 'tablet') {
         homeBar.style.display = 'none';
@@ -690,6 +751,42 @@ if (typeof window !== 'undefined') {
     });
 }
 
+// 实体快捷操作跨应用路由（只注册一次）
+let osEntityBusInstalled = false;
+function installOsEntityBus() {
+    if (osEntityBusInstalled) return;
+    osEntityBusInstalled = true;
+    osOn('entity:action', ({ id, entity, appId }) => {
+        const jump = (target, peer = '') => {
+            osPushApp(target);
+            if (peer) { activePeerNorm = normalizeName(peer); wechatSubView = 'chats'; }
+            if (getEffectiveShellMode() === 'desktop') {
+                const meta = APPS.find((a) => a.id === target);
+                if (meta) openOrFocusDesktopWindow(meta, overlayEl?.querySelector('#ll-stage')?.getBoundingClientRect());
+            } else activeApp = target;
+            renderShellContent();
+        };
+        if (id === 'message' || id === 'message:wechat') { jump('wechat', entity.name); osToast(`已打开微信 · ${entity.name}`); }
+        else if (id === 'message:qq') { jump('qq', entity.name); osToast(`已打开 QQ · ${entity.name}`); }
+        else if (id === 'social:changed') { renderShellContent(); }
+        else if (id === 'ride' || id === 'navigate') { jump('ride'); osToast(`已打开打车 · ${entity.name}`); }
+        else if (id === 'calendar') { jump('calendar'); }
+        else if (id === 'wallet' || id === 'order') { jump('wallet'); }
+        else if (id === 'shop' || id === 'profile' || id === 'info' || id === 'notice') {
+            const map = { bar: 'tieba', author: 'douyin', merchant: 'food', driver: 'ride' };
+            const target = map[entity.kind] || (appId === 'qq' ? 'qq' : 'wechat');
+            osToast(`${entity.name} · 已定位相关应用`);
+            if (id === 'profile') jump(target);
+        } else if (id === 'delete' || id === 'block' || id === 'report' || id === 'leave' || id === 'cancel' || id === 'quit') {
+            const verb = { delete: '删除', block: '拉黑', report: '举报', leave: '退出', cancel: '取消', quit: '退出登录' }[id] || '该操作';
+            const appName = { bar: '贴吧', author: '抖音', merchant: '外卖', driver: '打车' }[entity.kind] || 'QQ / 微信';
+            osToast(`「${entity.name}」的${verb}需在${appName}内确认后执行`);
+        } else {
+            osToast(`${entity.name} · ${id}`);
+        }
+    });
+}
+
 // 全局跨应用跳转与语音合成钩子（只注册一次，避免重复绑定）
 let appHooksRegistered = false;
 function registerGlobalAppHooks() {
@@ -698,6 +795,7 @@ function registerGlobalAppHooks() {
     registerAppOpener((appId) => {
         const meta = APPS.find((a) => a.id === appId);
         if (!meta) return false;
+        osPushApp(appId);
         if (overlayEl) {
             if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(meta, overlayEl.querySelector('#ll-stage')?.getBoundingClientRect());
             else activeApp = appId;
@@ -731,59 +829,44 @@ export function openLifeLinkShell(target = '') {
     if (opts.app) {
         const meta = APPS.find((a) => a.id === opts.app);
         if (getEffectiveShellMode() === 'desktop') {
-            if (meta) openOrFocusDesktopWindow(meta, overlayEl?.querySelector('#ll-stage')?.getBoundingClientRect());
-        } else if (meta) activeApp = opts.app;
+            if (meta) { osPushApp(opts.app); openOrFocusDesktopWindow(meta, overlayEl?.querySelector('#ll-stage')?.getBoundingClientRect()); }
+        } else if (meta) { osPushApp(opts.app); activeApp = opts.app; }
     } else if (isExplicitHome) {
         if (getEffectiveShellMode() !== 'desktop') activeApp = '';
     }
     if (overlayEl) { renderShellContent(); return; }
 
+    installOsStyles();
+    installOsSessionHooks();
+    installOsEntityBus();
     overlayEl = document.createElement('div');
     overlayEl.id = 'll-overlay';
     overlayEl.innerHTML = `
         <div class="ll-shell" role="dialog" aria-label="LifeLink">
-            <div class="ll-menubar" id="ll-menubar">
-                <div class="ll-mb-left">
-                    <span class="ll-apple-mark">L</span>
-                    <b id="ll-focus-app">主屏幕</b>
-                    <span class="ll-clock" id="ll-clock"></span>
-                    <button type="button" class="ll-close" id="ll-close" aria-label="关闭">×</button>
-                </div>
-                <span class="ll-island" id="ll-island" style="display:none;"><i></i></span>
-                <div class="ll-mb-right">
-                    <button type="button" class="ll-tbtn" id="ll-mac-qbtn" title="显示或隐藏桌面组件" style="display:none;">组件</button>
-                    <button type="button" class="ll-tbtn" id="ll-tile-btn" title="平铺所有窗口" style="display:none;align-items:center;gap:3px;">${svgIcon('tile', 13)}</button>
-                    <div class="ll-theme-seg" id="ll-theme-seg" role="group" aria-label="外观模式">
-                        <button type="button" data-tm="auto" title="跟随系统或 BubbleSkin">自动</button>
-                        <button type="button" data-tm="light" title="浅色模式">浅</button>
-                        <button type="button" data-tm="dark" title="深色模式">深</button>
-                    </div>
-                </div>
-            </div>
+            <div class="ll-os-bar-host" id="ll-os-bar-host"></div>
             <main class="ll-stage" id="ll-stage"></main>
             <div class="ll-dock" id="ll-dock"></div>
             <button type="button" class="ll-home-bar" id="ll-home-bar" title="回到主屏幕"><span></span></button>
-            <div class="ll-shell-rz is-se" id="ll-shell-rz" title="拖动调整大小"></div>
+            <div class="ll-shell-rz is-se" title="拖动调整大小"></div>
             <div class="ll-shell-rz is-sw" data-shell-rz="sw" title="拖动调整大小"></div>
             <div class="ll-shell-rz is-ne" data-shell-rz="ne" title="拖动调整大小"></div>
             <div class="ll-shell-rz is-nw" data-shell-rz="nw" title="拖动调整大小"></div>
         </div>
     `;
     document.body.appendChild(overlayEl);
+    installOsEntityDelegates(overlayEl);
 
     shellDragApi = bindOuterShellDragResize(
         overlayEl.querySelector('.ll-shell'),
-        overlayEl.querySelector('#ll-menubar'),
+        overlayEl.querySelector('#ll-os-bar-host'),
         [
-            { el: overlayEl.querySelector('#ll-shell-rz'), dir: 'se' },
+            { el: overlayEl.querySelector('.ll-shell-rz.is-se'), dir: 'se' },
             { el: overlayEl.querySelector('[data-shell-rz="sw"]'), dir: 'sw' },
             { el: overlayEl.querySelector('[data-shell-rz="ne"]'), dir: 'ne' },
             { el: overlayEl.querySelector('[data-shell-rz="nw"]'), dir: 'nw' },
         ],
         isMobileViewport,
     );
-    overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeLifeLinkShell(); });
-    overlayEl.querySelector('#ll-close').onclick = closeLifeLinkShell;
     if (shellEscHandler) document.removeEventListener('keydown', shellEscHandler);
     shellEscHandler = (e) => {
         if (!e || e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
@@ -791,52 +874,25 @@ export function openLifeLinkShell(target = '') {
         const tag = String(ae?.tagName || '').toUpperCase();
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
         if (document.querySelector('.ll-dlg-mask, .ll-csel-menu, #stbs-modal-overlay, #stbs-av-studio, .stbs-lb-mask, .stbs-qpop, #stbs-qdrawer-mask')) return;
-        closeLifeLinkShell();
+        handleOsEscape({
+            closeHigMenu,
+            onCloseTop: () => false,
+            onCloseApp: (id) => {
+                if (getEffectiveShellMode() === 'desktop') closeDesktopWindow(id);
+                else if (activeApp === id) activeApp = '';
+                osRemoveApp(id);
+                renderShellContent();
+            },
+            onQuitShell: () => closeLifeLinkShell(),
+        });
     };
     document.addEventListener('keydown', shellEscHandler);
     document.addEventListener('focusout', onShellFocusOut, true);
     overlayEl.querySelector('#ll-home-bar').onclick = () => { activeApp = ''; renderShellContent(); };
-    overlayEl.querySelectorAll('#ll-theme-seg button').forEach((b) => {
-        b.onclick = () => {
-            const s = getSettings();
-            const tm = b.dataset.tm || 'auto';
-            s.themeMode = tm;
-            if (tm === 'light' || tm === 'dark') {
-                s.themeManual = tm;
-                s.followBubbleTheme = false;
-            }
-            saveSettings();
-            syncLifeLinkThemeNow();
-        };
-    });
-    overlayEl.querySelector('#ll-mac-qbtn').onclick = () => {
-        const s = getSettings();
-        if (!s.desktopWidgets) s.desktopWidgets = { visible: true };
-        s.desktopWidgets.visible = s.desktopWidgets.visible === false;
-        saveSettings();
-        const qBtn = overlayEl.querySelector('#ll-mac-qbtn');
-        if (qBtn) qBtn.classList.toggle('active', s.desktopWidgets.visible);
-        const wLayer = overlayEl.querySelector('#ll-mac-widgets');
-        const stage = overlayEl.querySelector('#ll-stage');
-        if (wLayer && stage) {
-            renderDesktopWidgetsLayer(wLayer, stage, {
-                openApp: (id) => {
-                    const meta = APPS.find((a) => a.id === id);
-                    if (meta) { openOrFocusDesktopWindow(meta, stage.getBoundingClientRect()); renderShellContent(); }
-                },
-                rerender: () => renderShellContent(),
-                notify: showToastNotice,
-            });
-        }
-    };
-    overlayEl.querySelector('#ll-tile-btn').onclick = () => {
-        const stage = overlayEl?.querySelector('#ll-stage');
-        tileDesktopWindows(stage?.getBoundingClientRect());
-        renderShellContent();
-    };
 
     // 桌面端首次打开保持空桌面，由用户从 Dock 自行打开应用
     renderShellContent();
+    startOsEventSource(() => getChatState());
     startContainerObserver();
     if (!liveClockTimer) {
         liveClockTimer = setInterval(() => {

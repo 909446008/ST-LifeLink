@@ -575,7 +575,9 @@ body.ll-wm-interacting { user-select: none !important; -webkit-user-select: none
 .ll-msg-bbl { padding: 8px 12px; border-radius: 14px; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; border: 1px solid transparent; }
 .ll-msg-row.is-me .ll-msg-bbl { background: var(--ll-me-bg); color: var(--ll-me-fg); border-top-right-radius: 4px; }
 .ll-msg-row.is-peer .ll-msg-bbl { background: var(--ll-peer-bg); color: var(--ll-peer-fg); border-top-left-radius: 4px; border-color: var(--ll-border-soft); }
-.ll-msg-bbl.is-bskin { border-width: 1px; border-style: solid; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14); }
+.ll-msg-bbl.is-bskin { border-radius: var(--ll-bs-radius, 14px); border-width: var(--ll-bs-border-w, 1px); border-style: var(--ll-bs-border-style, solid); box-shadow: var(--ll-bs-shadow, 0 2px 10px rgba(0, 0, 0, 0.14)); }
+.ll-msg-row.is-me .ll-msg-bbl.is-bskin { border-top-right-radius: var(--ll-bs-tail-radius, 4px); }
+.ll-msg-row.is-peer .ll-msg-bbl.is-bskin { border-top-left-radius: var(--ll-bs-tail-radius, 4px); }
 .ll-msg-spk { border: none; background: transparent; color: var(--ll-muted); opacity: 0.45; cursor: pointer; font-size: 12px; padding: 2px; line-height: 1; flex: 0 0 auto; }
 .ll-msg-spk:hover, .ll-msg-spk.is-playing { opacity: 1; }
 
@@ -1026,16 +1028,15 @@ body.ll-wm-interacting { user-select: none !important; -webkit-user-select: none
 .ll-mac-wtitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ll-pane-head > div { min-width: 0; }
 
-.ll-mac-win[data-size="compact"] .ll-wc-side { width: 66px; }
-.ll-mac-win[data-size="compact"] .ll-wc-pmeta { display: none; }
-.ll-mac-win[data-size="compact"] .ll-wc-side .ll-sub-tabs {
-    flex-direction: column; align-items: stretch; gap: 3px; padding: 7px 5px;
-}
-#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-side .ll-stab { padding: 5px 0; font-size: 11.5px; text-align: center; }
-#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-side .ll-stab-mini { margin-left: 0; font-size: 10px; padding: 3px 0; text-align: center; }
-#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-list { padding: 6px 5px; align-items: center; }
-#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-peer { justify-content: center; padding: 5px; width: auto; position: relative; }
-.ll-mac-win[data-size="compact"] .ll-wc-peer .ll-badge { position: absolute; top: 0; right: 0; transform: scale(0.86); }
+/* 窄窗不再折叠成纯头像列：保留名字与预览，避免「只剩头像」 */
+.ll-mac-win[data-size="compact"] .ll-wc-side { width: clamp(132px, 44%, 200px); }
+.ll-mac-win[data-size="compact"] .ll-wc-pmeta { display: flex; }
+.ll-mac-win[data-size="compact"] .ll-wc-side .ll-sub-tabs { flex-wrap: wrap; gap: 3px; padding: 6px 5px; }
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-side .ll-stab { padding: 4px 7px; font-size: 11.5px; }
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-side .ll-stab-mini { margin-left: 0; font-size: 10px; padding: 3px 6px; }
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-list { padding: 6px 5px; align-items: stretch; }
+#ll-overlay .ll-mac-win[data-size="compact"] .ll-wc-peer { justify-content: flex-start; padding: 6px; width: 100%; }
+.ll-mac-win[data-size="compact"] .ll-wc-peer .ll-badge { flex: 0 0 auto; transform: scale(0.86); }
 
 .ll-mac-win:not([data-size="regular"]) .ll-chat-composer { gap: 4px; padding: 7px 8px; }
 #ll-overlay .ll-mac-win:not([data-size="regular"]) .ll-chat-composer .ll-icon-act { width: 28px; height: 28px; }
@@ -2019,3 +2020,24 @@ body.ll-wm-interacting { user-select: none !important; -webkit-user-select: none
 
 /* 手机联系人页状态栏自动换行，避免挤压好友通知入口 */
 #ll-overlay.ll-mode-phone .ll-qq-presence { flex-wrap:wrap; }
+
+/* 委托组件窄卡防溢出 */
+.ll-qw-head .ll-wid-date { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-qw-head .ll-btn-xs { flex: 0 0 auto; white-space: nowrap; }
+.ll-qw-empty { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ll-qw-list { min-width: 0; }
+
+/* 世界观 / 设置开关：屏蔽宿主注入的复选勾，只保留本插件的圆点轨道 */
+/* 屏蔽宿主注入的复选勾（会在圆点 / 方框外溢出），统一用本插件的圆点轨道或原生勾选 */
+#ll-overlay input[type="checkbox"]::before,
+#ll-overlay input[type="checkbox"]::after { content: none !important; display: none !important; }
+
+/* 双装统一配置提示 */
+.ll-dual-config-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--ll-muted); background: var(--ll-card); border-bottom: 1px solid var(--ll-border-soft); }
+
+/* 单装 LINK 调用日志 */
+.ll-log-list { display: flex; flex-direction: column; gap: 6px; }
+.ll-log-item { border: 1px solid var(--ll-border-soft); border-radius: 10px; background: var(--ll-card); padding: 8px 10px; }
+.ll-log-item summary { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; font-size: 12.5px; }
+.ll-log-item summary span { color: var(--ll-muted); font-size: 11px; white-space: nowrap; }
+.ll-log-code { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--ll-sub); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto; }

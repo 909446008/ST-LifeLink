@@ -84,7 +84,7 @@ export function openOrFocusDesktopWindow(appMeta, stageRect) {
     // 首次打开壳时舞台尚未挂载（stageRect 缺失），按桌面壳常规宽 1160 估算，保证宽窗默认 1120（≥1080 多列）
     const sw = Math.max(680, stageRect?.width || 1160);
     const sh = Math.max(460, stageRect?.height || 600);
-    const isWide = ['wechat', 'qq', 'settings', 'contacts', 'tieba', 'calendar', 'notes', 'taobao', 'xianyu', 'map', 'ride', 'food'].includes(appMeta.id);
+    const isWide = ['wechat', 'qq', 'settings', 'contacts', 'tieba', 'douyin', 'calendar', 'notes', 'taobao', 'xianyu', 'map', 'ride', 'food'].includes(appMeta.id);
     const saved = loadSavedGeom(appMeta.id);
     const offset = (windows.length % 5) * 28;
     // P4c：电脑端宽窗默认给到 1120（≥1080 多列），窄窗仍按容器宽自动降为双栏 / 单列

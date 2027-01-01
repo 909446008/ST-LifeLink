@@ -8,6 +8,7 @@
 
 import { getSTContext } from './utils.js';
 import { getSettings, LIFELINK_TASKS } from './settings.js';
+import { recordAiCall } from './ai-call-log.js';
 import { getBridgeAiProfiles, callBridgeAi, hasBubbleBridge } from './bridge-client.js';
 
 export const DEFAULT_MAX_TOKENS = 35000;
@@ -198,7 +199,7 @@ async function callStQuiet({ systemPrompt, userPrompt, messages, maxTokens }) {
     return String(out || '');
 }
 
-export async function runLifeLinkAi({
+async function runLifeLinkAiImpl({
     task = 'storyScan',
     systemPrompt = '',
     userPrompt = '',
@@ -245,4 +246,23 @@ export async function runLifeLinkAi({
         return await callLocalOpenAi(firstLocal, { systemPrompt, userPrompt, messages, imageDataUrl, temperature, maxTokens: safeMaxTokens, timeoutMs: safeTimeoutMs });
     }
     return await callStQuiet({ systemPrompt, userPrompt, messages, maxTokens: safeMaxTokens });
+}
+
+export async function runLifeLinkAi(args = {}) {
+    const t0 = Date.now();
+    const prompt = Array.isArray(args.messages) && args.messages.length
+        ? args.messages
+        : [...(args.systemPrompt ? [{ role: 'system', content: args.systemPrompt }] : []), { role: 'user', content: args.userPrompt || '' }];
+    try {
+        const out = await runLifeLinkAiImpl(args);
+        try {
+            recordAiCall({ source: 'LifeLink', task: args.task || '', prompt, response: out, durationMs: Date.now() - t0, temperature: args.temperature, maxTokens: args.maxTokens, status: 'ok' });
+        } catch { /* ignore */ }
+        return out;
+    } catch (err) {
+        try {
+            recordAiCall({ source: 'LifeLink', task: args.task || '', prompt, response: '', durationMs: Date.now() - t0, temperature: args.temperature, maxTokens: args.maxTokens, status: 'error', error: String(err?.message || err) });
+        } catch { /* ignore */ }
+        throw err;
+    }
 }

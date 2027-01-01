@@ -10,7 +10,8 @@
  */
 
 import { uid } from './utils.js';
-import { getChatState, saveChatState, recordPendingStoryEvent } from './storage.js';
+import { getChatState, saveChatState, recordPendingStoryEvent, adjustWallet } from './storage.js';
+import { recordEcoEvent } from './eco-event-bus.js';
 import { ensureGeo, currentPlace, setCurrentPlace, startTimeline, timelineSnapshot, characterPlace, advanceStoryMinutes } from './geo-engine.js';
 import { deriveTimelineStage } from './world-clock.js';
 import { runLifeLinkAi } from './ai-router.js';
@@ -173,6 +174,23 @@ export function requestRide(st, { toPlaceId, fromPlaceId = '', fromCharacter = '
     });
 
     ensureRides(st).active = ride;
+    const calId = uid('cal');
+    ride.calendarId = calId;
+    const prevPlace = currentPlace(st) || null;
+    st.calendar.push({
+        id: calId, date: st.worldTime.date, time: st.worldTime.time,
+        title: `打车前往「${to.name}」`, note: `${t.label} · 行程中`,
+        relatedName: '', done: false, source: 'ride', placeId: to.id, placeName: to.name,
+    });
+    recordEcoEvent('', {
+        app: 'ride', type: 'ride:called', floorIdx: null,
+        payload: { rideId: ride.id, toName: to.name, fare: ride.fare },
+        inverse: [
+            { kind: 'calendar_remove', id: calId },
+            { kind: 'geo_timeline_remove', key: 'ride_active' },
+            { kind: 'geo_current_restore', before: prevPlace },
+        ],
+    });
     recordPendingStoryEvent(`用${t.label}叫车前往「${to.name}」（${ride.distanceKm} 公里）`, { type: 'ride', tier: 'core' });
     saveChatState();
     return ride;
@@ -212,8 +230,25 @@ export function rideSnapshot(st) {
         setCurrentPlace(st, ride.toPlaceId, { source: 'ride' });
         ride.status = 'done';
         ride.finishedAt = `${st.worldTime.date} ${st.worldTime.time}`;
+        if (!ride.paid) {
+            ride.paid = true;
+            adjustWallet(-Number(ride.fare || 0), `打车 · ${ride.toName}`, { source: 'ride' });
+            recordEcoEvent('', {
+                app: 'ride', type: 'ride:arrived', floorIdx: null,
+                payload: { rideId: ride.id, toName: ride.toName, fare: ride.fare },
+                inverse: [
+                    { kind: 'wallet_delta', delta: -Number(ride.fare || 0), reason: `打车回退退款 · ${ride.toName}`, source: 'ride' },
+                    { kind: 'geo_timeline_remove', key: 'ride_active' },
+                    { kind: 'calendar_remove', id: ride.calendarId || '' },
+                ],
+            });
+        }
+        if (ride.calendarId) {
+            const ev = (st.calendar || []).find((x) => x && x.id === ride.calendarId);
+            if (ev) { ev.done = true; ev.note = `已到达 · 车费已结清`; }
+        }
         recordPendingStoryEvent(`打车到达「${ride.toName}」`, { type: 'ride', tier: 'core' });
-        notifyUi('打车', `已到达「${ride.toName}」，当前位置已更新，车费 ${formatWorldMoney(ride.fare, st?.wallet?.currency || '¥')}`, 'ride');
+        notifyUi('打车', `已到达「${ride.toName}」，当前位置已更新，车费 ${formatWorldMoney(ride.fare, st?.wallet?.currency || '¥')} 已扣`, 'ride');
         // 轻脉冲：BubbleSkin 桌面组件监听（白名单 ride:arrived → status），到达分支 status 翻转天然单次
         try {
             if (typeof window !== 'undefined') {
@@ -268,6 +303,7 @@ export function cancelRide(st) {
     delete g.timelines['ride_active'];
     ride.status = 'cancelled';
     ride.finishedAt = `${st.worldTime.date} ${st.worldTime.time}`;
+    if (ride.calendarId) st.calendar = (st.calendar || []).filter((x) => x && x.id !== ride.calendarId);
     rides.history.push(ride);
     if (rides.history.length > RIDE_HISTORY_MAX) rides.history.splice(0, rides.history.length - RIDE_HISTORY_MAX);
     rides.active = null;

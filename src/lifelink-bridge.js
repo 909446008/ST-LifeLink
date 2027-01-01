@@ -7,6 +7,7 @@
 import { getSettings, saveSettings, LIFELINK_TASKS } from './settings.js';
 import { getChatState } from './storage.js';
 import { runLifeLinkAi } from './ai-router.js';
+import { PROMPT_TASKS, getTaskPromptEntries, saveTaskPromptEntries, resetTaskPromptEntries } from './prompts.js';
 import { generateSceneImage } from './media-store.js';
 import { isIndependentTtsConfigured, speakViaIndependentTts, stopLocalTtsOnly } from './bridge-client.js';
 
@@ -145,6 +146,10 @@ export function installLifeLinkBridge() {
             return { ok: true, ...detail };
         },
         /** 双装联动「约 TA」：只读地点表 / 发位置对话框 / 结构化日历赴约，均不自动发送 */
+        listLinkPromptTasks: () => PROMPT_TASKS.map((t) => ({ id: t.id, label: t.label })),
+        getLinkPromptEntries: (taskId) => getTaskPromptEntries(String(taskId || '')),
+        saveLinkPromptEntries: (taskId, entries) => { saveTaskPromptEntries(String(taskId || ''), Array.isArray(entries) ? entries : []); return true; },
+        resetLinkPromptEntries: (taskId) => { resetTaskPromptEntries(String(taskId || '')); return true; },
         listPlaces: async () => {
             try { return (await loadMeetupOps()).listMeetupPlaces(); } catch { return []; }
         },

@@ -3,14 +3,10 @@
  */
 
 import { escapeHtml, normalizeName } from './utils.js';
-import { getSettings } from './settings.js';
+import { getSettings, saveSettings } from './settings.js';
 import { getChatState, saveStickerToCollection } from './storage.js';
-import {
-    getBridgeCharacterAvatars,
-    resolveAvatarSrc,
-    getBridgeBubbleTokens,
-    getBridgeThemeMode,
-} from './bridge-client.js';
+import { getBridgeCharacterAvatars, resolveAvatarSrc, getBridgeBubbleTokens, getBridgeThemeMode, hasBubbleBridge } from './bridge-client.js';
+import { applyCustomBubbleCss } from './ui-bskin-css.js';
 
 const FALLBACK_AV_PALETTES = [
     ['#d8f3dc', '#1b4332'], ['#dbeafe', '#1e3a8a'], ['#fce7f3', '#831843'],
@@ -50,16 +46,33 @@ export function mountAvatarEl(el, ref, fallbackName = '?') {
     el.classList.remove('has-img');
     const resolvedRef = ref || tok?.avatarRef || getBridgeCharacterAvatars(fallbackName).mainRef || '';
     if (!resolvedRef) return;
+    const clearImg = () => {
+        el.style.backgroundImage = '';
+        el.style.background = tok?.colors?.avatarBg || fbBg;
+        el.style.color = tok?.colors?.avatarText || fbTx;
+        el.textContent = glyph;
+        el.classList.remove('has-img');
+    };
     const apply = (url) => {
         if (!url) return;
-        el.style.backgroundImage = `url("${url.replace(/"/g, '\\"')}")`;
-        el.style.backgroundColor = 'transparent';
-        el.textContent = '';
-        el.classList.add('has-img');
+        // 只有图片真正加载成功才清掉文字兜底，避免坏链把头像变成纯色空块
+        const probe = new Image();
+        probe.onload = () => {
+            if (!el.isConnected) return;
+            el.style.backgroundImage = `url("${url.replace(/"/g, '\\"')}")`;
+            el.style.backgroundColor = 'transparent';
+            el.textContent = '';
+            el.classList.add('has-img');
+        };
+        probe.onerror = () => { if (el.isConnected) clearImg(); };
+        probe.src = url;
     };
     const immediate = resolveAvatarSrc(resolvedRef, apply);
     if (immediate) apply(immediate);
 }
+
+// 角色色卡 → BubbleSkin 色组变量映射（与宿主 ui.js 变量命名一致，自定义样式 CSS 引用这些变量取色）
+const STBS_VAR_MAP = { bg: 'bg', bg2: 'bg2', text: 'text', border: 'border', accent: 'accent', avatarBg: 'av-bg', avatarText: 'av-text' };
 
 export function applyBubbleSkinToMessage(bubbleEl, speakerName, isUser) {
     if (!bubbleEl || getSettings().chatBubbleTheme !== 'bubbleskin') return;
@@ -70,6 +83,51 @@ export function applyBubbleSkinToMessage(bubbleEl, speakerName, isUser) {
     bubbleEl.style.color = tok.colors.text;
     bubbleEl.style.borderColor = tok.colors.border;
     bubbleEl.style.setProperty('--ll-bs-accent', tok.colors.accent);
+    // 自定义样式（AI 生成 / 导入）：桥下发作用域化 CSS，LINK 挂 class + 注入色组变量，形状由 CSS 全权负责
+    if (tok.customCss?.css) {
+        bubbleEl.classList.add(`ll-bs-${tok.customCss.styleId}`);
+        applyCustomBubbleCss(tok.customCss.styleId, tok.customCss.css);
+        for (const [k, v] of Object.entries(STBS_VAR_MAP)) {
+            if (tok.colors[k]) bubbleEl.style.setProperty(`--stbs-${v}`, tok.colors[k]);
+        }
+        return; // 不再套内置 shape 变量，避免两层形状互相覆盖
+    }
+    bubbleEl.dataset.bskinStyle = tok.styleId || 'pill';
+    // 形状骨架参数（圆角 / 尾巴角 / 边框 / 阴影 / 侧边）来自桥 shape 字段，CSS 变量注入
+    const sh = tok.shape || {};
+    bubbleEl.style.setProperty('--ll-bs-radius', sh.radius || '14px');
+    bubbleEl.style.setProperty('--ll-bs-tail-radius', sh.tailRadius ?? '4px');
+    bubbleEl.style.setProperty('--ll-bs-border-w', sh.borderWidth ?? '1px');
+    bubbleEl.style.setProperty('--ll-bs-border-style', sh.borderStyle || 'solid');
+    if (sh.shadow) bubbleEl.style.setProperty('--ll-bs-shadow', sh.shadow);
+    else bubbleEl.style.removeProperty('--ll-bs-shadow');
+    if (sh.sideBorder?.width) {
+        // 内联覆盖：style.borderColor 内联色优先级高于 CSS 规则，侧边 accent 必须同走内联
+        bubbleEl.style.borderLeftWidth = sh.sideBorder.width;
+        bubbleEl.style.borderLeftColor = tok.colors.accent || tok.colors.border;
+        bubbleEl.style.borderLeftStyle = 'solid';
+        bubbleEl.dataset.bskinSide = '1';
+    } else {
+        bubbleEl.style.removeProperty('border-left-width');
+        bubbleEl.style.removeProperty('border-left-color');
+        bubbleEl.style.removeProperty('border-left-style');
+        delete bubbleEl.dataset.bskinSide;
+    }
+}
+
+/**
+ * 切换聊天气泡主题（气泡皮肤 ↔ 原生简洁）。
+ * 切到气泡皮肤且桥未就绪时给出提示——不再静默无变化。
+ * 微信聊天菜单 / 我的页共用。
+ */
+export function toggleChatBubbleTheme({ notify } = {}) {
+    const s = getSettings();
+    s.chatBubbleTheme = s.chatBubbleTheme === 'bubbleskin' ? 'native' : 'bubbleskin';
+    saveSettings();
+    if (s.chatBubbleTheme === 'bubbleskin' && !hasBubbleBridge() && notify) {
+        notify('未检测到气泡美化插件，气泡保持原生样式');
+    }
+    return s.chatBubbleTheme;
 }
 
 export function collectAvailableStickers(peerContact, userName) {

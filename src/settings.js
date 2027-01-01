@@ -65,7 +65,10 @@ export function createDefaultSettings() {
         syncScanTimeoutMs: 60000, // 单次正文扫描超时（毫秒）
         syncPanelVisible: true, // 同步状态胶囊是否显示
         worldProfile: createDefaultWorldProfileSettings(), // L10 世界观画像（D35）：总开关 / 数据源 / 应用域 / 已有数据策略
-        promptDepth: 1, // setExtensionPrompt 注入深度
+        promptDepth: 1, // setExtensionPrompt 注入深度（旧单键兼容值）
+        memoryDigest: { enabled: false, floorThreshold: 20, idleSec: 5, maxChars: 600 }, // 分期自动总结（默认关）
+        mvuHost: { enabled: false, compactTag: 'UpdateVariable' }, // MVU 契约托管（默认关，按卡检测）
+        dynamicBook: { enabled: true, maxChars: 3200, entries: [] }, // 动态书调度一期配置
         defaultCurrency: '¥',
         // 三档模型路由
         modelRoutingMode: 'split', // unified | split | custom
@@ -182,6 +185,10 @@ export function getSettings() {
     for (const [dk, dv] of Object.entries(defs.danmaku.apps)) {
         if (root.danmaku.apps[dk] === undefined) root.danmaku.apps[dk] = dv;
     }
+    if (!root.memoryDigest || typeof root.memoryDigest !== 'object' || Array.isArray(root.memoryDigest)) root.memoryDigest = deepClone(defs.memoryDigest);
+    if (!root.mvuHost || typeof root.mvuHost !== 'object' || Array.isArray(root.mvuHost)) root.mvuHost = deepClone(defs.mvuHost);
+    if (!root.dynamicBook || typeof root.dynamicBook !== 'object' || Array.isArray(root.dynamicBook)) root.dynamicBook = deepClone(defs.dynamicBook);
+    else if (!Array.isArray(root.dynamicBook.entries)) root.dynamicBook.entries = [];
     if (!root.worldProfile || typeof root.worldProfile !== 'object' || Array.isArray(root.worldProfile)) {
         root.worldProfile = createDefaultWorldProfileSettings();
     } else {
