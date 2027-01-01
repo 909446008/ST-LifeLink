@@ -60,9 +60,13 @@ function ensureStyle() {
 .ll-sync-decision{position:fixed;left:50%;transform:translateX(-50%);bottom:56px;z-index:100083;width:min(440px,calc(100vw - 20px));box-sizing:border-box;padding:12px 14px;border-radius:12px;border:1px solid rgba(248,113,113,.5);background:#1b1e25;color:#eef1f5;font-size:12px;line-height:1.5;box-shadow:0 10px 28px rgba(0,0,0,.4);display:none;font-family:inherit;}
 .ll-sync-decision.is-open{display:block;}
 .ll-sync-decision h4{margin:0 0 6px;font-size:13px;font-weight:600;}
+@media (max-width:760px){
+  /* 手机态：同步胶囊与确认层移至左上角，不压底部 Tab / Dock 与拇指操作区 */
+  .ll-sync-pill{top:calc(52px + env(safe-area-inset-top, 0px));bottom:auto;left:10px;max-width:calc(100vw - 80px);font-size:11px;padding:5px 9px;}
+  .ll-sync-panel,.ll-sync-confirm,.ll-sync-decision{top:calc(90px + env(safe-area-inset-top, 0px));bottom:auto;max-height:min(52vh,400px);}
+}
 @media (max-width:520px){
   .ll-sync-panel,.ll-sync-confirm,.ll-sync-decision{left:8px;right:8px;width:auto;transform:none;}
-  .ll-sync-confirm,.ll-sync-decision{bottom:52px;}
 }
 `;
     try { document.head.appendChild(style); } catch { /* ignore */ }

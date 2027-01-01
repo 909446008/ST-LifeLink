@@ -22,7 +22,7 @@ let syncVisibilityHandler = null;
 let syncUnloadHandlers = null;
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.7.8'; // P5-L12：群成员池与群临时会话样式生效，随 CSS 递增破缓存
+const ASSET_VERSION = '2.7.9'; // P5-L12：群成员池与群临时会话样式生效，随 CSS 递增破缓存
 let initialized = false;
 let bridgeUnsub = null;
 let hostThemeObs = null;
