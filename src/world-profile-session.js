@@ -8,7 +8,7 @@
  * - 画像本体不随单楼重 roll 自动重写（只由手动识别 / 报告应用 / 手改写入）。
  */
 
-import { getSTContext, getActiveChatId, normalizeName } from './utils.js';
+import { getSTContext, getActiveChatId, normalizeName, formatMoney } from './utils.js';
 import {
     getSettings, saveSettings, WORLDPROFILE_DATA_SOURCES, WORLDPROFILE_DOMAINS, WORLDPROFILE_EXISTING_POLICIES,
     createDefaultWorldProfileSettings,
@@ -59,6 +59,79 @@ export function getWorldProfileSettings() {
     return s.worldProfile;
 }
 
+// ---------------------------------------------------------------------------
+// 试穿态（内存草稿，零持久化；D7 草稿语义）
+// ---------------------------------------------------------------------------
+let previewState = null;
+
+function emitPreviewChanged() {
+    if (typeof document === 'undefined') return;
+    try { document.dispatchEvent(new CustomEvent('ll:world-preview-changed')); } catch { /* ignore */ }
+}
+
+function expirePreviewIfNeeded() {
+    if (previewState && Date.now() > previewState.deadline) {
+        previewState = null;
+        emitPreviewChanged();
+    }
+}
+
+/** 试穿一份识别报告或手改画像，seconds 秒后自动还原；不写 chatState / extensionSettings */
+export function startWorldProfilePreview(profile, { domains = null, seconds = 30, chatId = '' } = {}) {
+    const clean = normalizeWorldProfile(profile);
+    if (!clean) return null;
+    const selected = Array.isArray(domains) && domains.length ? domains.slice() : WORLDPROFILE_DOMAINS.slice();
+    previewState = {
+        profile: clean,
+        domains: new Set(selected),
+        deadline: Date.now() + Math.max(5, Number(seconds) || 30) * 1000,
+        chatId: String(chatId || ''),
+    };
+    emitPreviewChanged();
+    return getWorldPreviewState();
+}
+
+export function extendWorldProfilePreview(seconds = 30) {
+    expirePreviewIfNeeded();
+    if (!previewState) return null;
+    previewState.deadline = Date.now() + Math.max(5, Number(seconds) || 30) * 1000;
+    emitPreviewChanged();
+    return getWorldPreviewState();
+}
+
+export function stopWorldProfilePreview() {
+    if (!previewState) return false;
+    previewState = null;
+    emitPreviewChanged();
+    return true;
+}
+
+export function isWorldProfilePreviewActive() {
+    expirePreviewIfNeeded();
+    return Boolean(previewState);
+}
+
+export function getWorldPreviewState() {
+    expirePreviewIfNeeded();
+    if (!previewState) return null;
+    return {
+        active: true,
+        domains: [...previewState.domains],
+        leftSec: Math.max(0, Math.ceil((previewState.deadline - Date.now()) / 1000)),
+        chatId: previewState.chatId,
+    };
+}
+
+/** 派生消费统一读口：试穿时临时全开，真实设置不动 */
+export function getEffectiveWorldSettings() {
+    expirePreviewIfNeeded();
+    if (!previewState) return getWorldProfileSettings();
+    const base = getWorldProfileSettings();
+    const domains = {};
+    for (const k of WORLDPROFILE_DOMAINS) domains[k] = previewState.domains.has(k);
+    return { ...base, enabled: true, domains };
+}
+
 export function isWorldProfileEnabled() {
     try { return getWorldProfileSettings().enabled === true; } catch { return false; }
 }
@@ -101,13 +174,20 @@ export function resolveWorldProfileChatId(chatId = '') {
     return '__global_sandbox__';
 }
 
-/** 画像本体（不看总开关；编辑器 / 报告 / 重开复用） */
-export function loadWorldProfile(chatId = '') {
+/** 真实落盘画像（设置页 / 编辑器状态显示用，不受试穿影响） */
+export function loadStoredWorldProfile(chatId = '') {
     try {
         const st = getChatState(resolveWorldProfileChatId(chatId));
         if (!st.worldProfile || typeof st.worldProfile !== 'object') return null;
         return normalizeWorldProfile(st.worldProfile);
     } catch { return null; }
+}
+
+/** 派生消费入口：试穿激活时返回内存画像，否则读落盘 */
+export function loadWorldProfile(chatId = '') {
+    expirePreviewIfNeeded();
+    if (previewState) return normalizeWorldProfile(previewState.profile);
+    return loadStoredWorldProfile(chatId);
 }
 
 export function loadWorldProfileMeta(chatId = '') {
@@ -119,8 +199,10 @@ export function loadWorldProfileMeta(chatId = '') {
 
 /** 派生消费用：总开关关时返回 null（界面与提示词回现代默认） */
 export function getEffectiveWorldProfile(chatId = '') {
+    expirePreviewIfNeeded();
+    if (previewState) return normalizeWorldProfile(previewState.profile);
     if (!isWorldProfileEnabled()) return null;
-    return loadWorldProfile(chatId);
+    return loadStoredWorldProfile(chatId);
 }
 
 /**
@@ -382,7 +464,7 @@ export function applyWorldProfileExtraction({
 // ---------------------------------------------------------------------------
 
 export function getWorldCurrencySystem(chatId = '') {
-    const wp = getWorldProfileSettings();
+    const wp = getEffectiveWorldSettings();
     if (!wp.enabled || !wp.domains.currency) return null;
     const p = loadWorldProfile(chatId);
     const cs = p?.currencySystem;
@@ -397,6 +479,12 @@ export function formatWorldCurrency(amountBase, chatId = '', opts = {}) {
     return formatCurrencyAmount(amountBase, cs, opts);
 }
 
+/** 统一金额显示：画像启用且货币域开 → 面额显示；否则回退原 formatMoney */
+export function formatWorldMoney(amountBase, currency = '¥', chatId = '') {
+    const w = formatWorldCurrency(amountBase, chatId);
+    return w || formatMoney(amountBase, currency);
+}
+
 export function getWorldVouchers(chatId = '') {
     const cs = getWorldCurrencySystem(chatId);
     return cs ? listVouchers(cs) : [];
@@ -408,7 +496,7 @@ export function getWorldAppLabel(appId, chatId = '') {
     if (!id) return '';
     const fallback = APP_DEFAULT_LABELS[id] || id;
     if (id === 'settings') return fallback;
-    const wp = getWorldProfileSettings();
+    const wp = getEffectiveWorldSettings();
     if (!wp.enabled || !wp.domains.appSkin) return fallback;
     const p = loadWorldProfile(chatId);
     const label = p?.appSkin?.[id]?.displayLabel;
@@ -419,14 +507,14 @@ export function getWorldAppLabel(appId, chatId = '') {
 export function isWorldAppVisible(appId, chatId = '') {
     const id = String(appId || '').trim();
     if (!id || id === 'settings') return true;
-    const wp = getWorldProfileSettings();
+    const wp = getEffectiveWorldSettings();
     if (!wp.enabled || !wp.domains.appSkin) return true;
     const p = loadWorldProfile(chatId);
     return p?.appSkin?.[id]?.visible !== false;
 }
 
 export function getWorldGlossary(chatId = '') {
-    const wp = getWorldProfileSettings();
+    const wp = getEffectiveWorldSettings();
     if (!wp.enabled || !wp.domains.glossary) return {};
     const p = loadWorldProfile(chatId);
     const g = p?.glossary;
@@ -453,7 +541,7 @@ export function applyWorldGlossary(text, chatId = '') {
  * 总开关关或无画像返回 ''，不改调用方原有注入。
  */
 export function buildWorldProfileInjectionText(chatId = '') {
-    const wp = getWorldProfileSettings();
+    const wp = getEffectiveWorldSettings();
     if (!wp.enabled) return '';
     const p = loadWorldProfile(chatId);
     if (!p) return '';

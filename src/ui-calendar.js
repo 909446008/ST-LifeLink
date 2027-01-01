@@ -10,8 +10,46 @@ import { openFormDialog } from './ui-dialog.js';
 import { advanceWorldDay, weekdayOf, deviceWorldTime, worldTimeSourceLabel } from './world-clock.js';
 import { planDaysWithAI } from './calendar-engine.js';
 import { clearAppBadge } from './badges.js';
-import { getPaneSizeClass } from './ui-size-class.js';
+import { getPaneSizeClass, getListLayout } from './ui-size-class.js';
 import { openAnchorMenu } from './ui-controls.js';
+import { ensureGeo, currentPlace } from './geo-engine.js';
+import { openQuickRideDialog } from './ui-ride.js';
+import { getActiveRide } from './ride-engine.js';
+
+/** 赴约地点：结构化 placeId / placeName 优先，旧日程保留文本匹配兜底 */
+function resolveEventPlace(st, ev) {
+    const places = ensureGeo(st).places || [];
+    if (ev.placeId) {
+        const hit = places.find((p) => p.id === ev.placeId);
+        if (hit) return hit;
+    }
+    if (ev.placeName) {
+        const hit = places.find((p) => p.name === ev.placeName);
+        if (hit) return hit;
+    }
+    if (!places.length) return null;
+    const text = `${ev.title || ''} ${ev.relatedName || ''} ${ev.note || ''}`;
+    return places.find((p) => text.includes(p.name)) || null;
+}
+
+/** 头像快调「约到某地点」落结构化日历赴约条目（不自动发消息、不叫车） */
+export function addMeetupEvent({ peerName = '', placeId = '', placeName = '', date = '', time = '', note = '' } = {}) {
+    const st = getChatState();
+    const p = (ensureGeo(st).places || []).find((x) => x.id === placeId || x.name === placeName);
+    if (!p) return { ok: false, reason: '地点不在地点表中' };
+    const ds = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? String(date) : st.worldTime?.date || '';
+    if (!ds) return { ok: false, reason: '缺少剧情日期' };
+    const ev = {
+        id: uid('cal'), date: ds, time: String(time || '').slice(0, 10),
+        title: peerName ? `与${peerName}赴约 · ${p.name}` : `赴约 · ${p.name}`,
+        note: String(note || '').slice(0, 120), relatedName: String(peerName || '').slice(0, 40),
+        placeId: p.id, placeName: p.name, done: false, source: 'user',
+    };
+    st.calendar.push(ev);
+    st.calendar.sort((a, b) => `${a.date} ${a.time || '99:99'}`.localeCompare(`${b.date} ${b.time || '99:99'}`));
+    saveChatState();
+    return { ok: true, event: ev };
+}
 
 function bindOverflowMenu(anchor, items) {
     if (!anchor) return;
@@ -120,6 +158,7 @@ function normalizeDateInput(raw) {
 }
 
 async function openNewEventDialog(st, defaultDate, rerender) {
+    const places = ensureGeo(st).places || [];
     const res = await openFormDialog({
         title: '新建日程',
         fields: [
@@ -127,6 +166,7 @@ async function openNewEventDialog(st, defaultDate, rerender) {
             { name: 'date', label: '日期 (YYYY-MM-DD)', value: defaultDate || st.worldTime.date, required: true },
             { name: 'time', label: '时间（可选）', placeholder: '如 19:30' },
             { name: 'rel', label: '相关人物（可选）' },
+            { name: 'place', label: '赴约地点（可选）', type: 'select', value: '', options: [{ value: '', label: '不指定' }, ...places.map((p) => ({ value: p.id, label: p.name }))] },
             { name: 'note', label: '备注（可选）', type: 'textarea', rows: 2 },
         ],
         submitText: '保存',
@@ -137,9 +177,12 @@ async function openNewEventDialog(st, defaultDate, rerender) {
         },
     });
     if (!res?.title) return;
+    const chosen = places.find((p) => p.id === res.place);
     st.calendar.push({
         id: uid('cal'), date: res.date, time: res.time || '', title: res.title,
-        note: res.note || '', relatedName: res.rel || '', done: false, source: 'user',
+        note: res.note || '', relatedName: res.rel || '',
+        placeId: chosen?.id || '', placeName: chosen?.name || '',
+        done: false, source: 'user',
     });
     st.calendar.sort((a, b) => `${a.date} ${a.time || '99:99'}`.localeCompare(`${b.date} ${b.time || '99:99'}`));
     recordPendingStoryEvent(`在手机日历新增日程：${res.date}「${res.title}」`, { type: 'calendar' });
@@ -187,7 +230,7 @@ async function openClockDialog(st, rerender, notify) {
     saveChatState(); rerender();
 }
 
-function renderDayDetail(root, st, ds, { rerender, notify, compactMode = false }) {
+function renderDayDetail(root, st, ds, { rerender, notify, compactMode = false, embedded = false }) {
     const sc = getPaneSizeClass(root);
     const compact = compactMode || sc.v === 'compact' || sc.h === 'compact';
     const meta = st.dayMeta?.[ds] || {};
@@ -200,7 +243,7 @@ function renderDayDetail(root, st, ds, { rerender, notify, compactMode = false }
             <div class="ll-pane-head">
                 ${compactMode
                     ? '<button type="button" class="ll-btn-xs" id="ll-day-month">查看整月 ›</button>'
-                    : '<button type="button" class="ll-btn-xs" id="ll-day-back">‹ 月历</button>'}
+                    : (embedded ? '' : '<button type="button" class="ll-btn-xs" id="ll-day-back">‹ 月历</button>')}
                 <div style="display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end;">
                     ${compact
                         ? '<button type="button" class="ll-row-more" id="ll-day-more" title="更多操作">⋯</button>'
@@ -245,6 +288,8 @@ function renderDayDetail(root, st, ds, { rerender, notify, compactMode = false }
             const item = document.createElement('div');
             item.className = `ll-tl-item ${ev.source === 'ai' ? 'is-ai' : ''} ${ev.done ? 'is-done' : ''}`;
             const srcLabel = ev.source === 'ai' ? '<em class="ll-src-tag">AI 排程</em>' : (ev.source === 'story' ? '<em class="ll-src-tag">正楼</em>' : '');
+            const evPlace = !ev.done && !getActiveRide(st) ? resolveEventPlace(st, ev) : null;
+            const rideBtn = evPlace ? `<button type="button" class="ll-btn-xs" data-ride="${escapeHtml(evPlace.id)}" title="叫车前往「${escapeHtml(evPlace.name)}」">叫车</button>` : '';
             item.innerHTML = `
                 <div class="ll-tl-time">${escapeHtml(ev.time || '全天')}</div>
                 <div class="ll-tl-rail"><i></i></div>
@@ -253,11 +298,18 @@ function renderDayDetail(root, st, ds, { rerender, notify, compactMode = false }
                     <div class="ll-row-main">
                         <div class="ll-row-title"><b>${escapeHtml(ev.title)}</b>${srcLabel}</div>
                         ${ev.relatedName ? `<small>相关：${escapeHtml(ev.relatedName)}</small>` : ''}
+                        ${evPlace ? `<small>地点：${escapeHtml(evPlace.name)}</small>` : ''}
                         ${ev.note ? `<small>${escapeHtml(ev.note)}</small>` : ''}
                     </div>
+                    ${rideBtn}
                     <button type="button" class="ll-btn-xs ll-btn-danger">删</button>
                 </div>
             `;
+            const rideGo = item.querySelector('[data-ride]');
+            if (rideGo) rideGo.onclick = (e) => {
+                e.stopPropagation();
+                openQuickRideDialog(st, rideGo.dataset.ride, { rerender });
+            };
             item.querySelector('input').onchange = (e) => {
                 ev.done = e.target.checked;
                 if (ev.noteId) {
@@ -293,38 +345,27 @@ function renderDayDetail(root, st, ds, { rerender, notify, compactMode = false }
     }
 }
 
-export function renderCalendarApp(root, { rerender, notify }) {
-    clearAppBadge('calendar');
-    const st = getChatState();
-    ensureViewMonth(st.worldTime.date);
-    if (detailDate) { renderDayDetail(root, st, detailDate, { rerender, notify }); return; }
-
-    const sc = getPaneSizeClass(root);
-    const compactV = sc.v === 'compact';
-    const compactH = sc.h === 'compact';
-    // Apple HIG：矮容器优先展示当日时间轴，整月按月视图主动切换，避免整月网格被裁切
-    if (compactV && compactView === 'day') {
-        renderDayDetail(root, st, st.worldTime.date, { rerender, notify, compactMode: true });
-        return;
-    }
+function renderMonthPane(root, st, { rerender, notify, compactV = false, compactH = false, split = false }) {
     const monthPrefix = `${viewYear}-${String(viewMonth).padStart(2, '0')}`;
     const monthEvents = st.calendar.filter((e) => String(e.date || '').startsWith(monthPrefix));
     const todayEvents = st.calendar.filter((e) => e.date === st.worldTime.date)
         .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
     const listEvents = compactV ? todayEvents.slice(0, 3) : monthEvents;
+    // 双栏月历列较窄：头部统一收进「⋯」，日期芯片只留日期，避免标题与按钮挤压换行
+    const headCompact = compactV || compactH || split;
     const listTitle = compactV
         ? `当日日程 (${todayEvents.length}) · 点日期看日详情`
-        : `本月日程 (${monthEvents.length}) · 点上方任意日期看日详情`;
+        : (split ? `本月日程 (${monthEvents.length})` : `本月日程 (${monthEvents.length}) · 点上方任意日期看日详情`);
 
     root.innerHTML = `
         <div class="ll-pane ${compactV ? 'is-compact-v' : ''} ${compactH ? 'is-compact-h' : ''}">
             <div class="ll-pane-head">
                 <div style="display:flex; align-items:center; gap:6px;">
                     ${compactV ? '<button type="button" class="ll-btn-xs" id="ll-cal-dayview">‹ 今日</button>' : ''}
-                    <b>日历</b><button type="button" class="ll-chip" id="ll-cal-clk" style="margin-left:2px;cursor:pointer;" title="点击校准时间">${escapeHtml(compactV ? st.worldTime.date : `${st.worldTime.date} · ${worldTimeSourceLabel(st.worldTime)}`)}</button>
+                    <b>日历</b><button type="button" class="ll-chip" id="ll-cal-clk" style="margin-left:2px;cursor:pointer;" title="点击校准时间">${escapeHtml(compactV || split ? st.worldTime.date : `${st.worldTime.date} · ${worldTimeSourceLabel(st.worldTime)}`)}</button>
                 </div>
                 <div style="display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end;">
-                    ${compactV || compactH
+                    ${headCompact
                         ? '<button type="button" class="ll-row-more" id="ll-cal-more" title="更多操作">⋯</button>'
                         : `<button type="button" class="ll-btn-xs ${multiMode ? 'll-btn-pri' : ''}" id="ll-cal-multi">${multiMode ? '退出多选' : 'AI 排程'}</button>
                            <button type="button" class="ll-btn-xs" id="ll-cal-next">推进一天</button>
@@ -431,4 +472,37 @@ export function renderCalendarApp(root, { rerender, notify }) {
         more.onclick = () => { detailDate = st.worldTime.date; rerender(); };
         listEl.appendChild(more);
     }
+}
+
+export function renderCalendarApp(root, { rerender, notify }) {
+    clearAppBadge('calendar');
+    const st = getChatState();
+    ensureViewMonth(st.worldTime.date);
+    const layout = getListLayout(root);
+
+    // P4c：容器 ≥760 左月历 + 右日详情双栏（≥1080 多列）；<760 单列栈（月历 ⇄ 日详情）
+    if (layout.dual) {
+        const ds = detailDate || st.worldTime.date;
+        root.innerHTML = `
+            <div class="ll-cal-wrap" data-layout="${layout.mode}">
+                <section class="ll-cal-monthpane" id="ll-cal-monthpane"></section>
+                <section class="ll-cal-daypane" id="ll-cal-daypane"></section>
+            </div>
+        `;
+        renderMonthPane(root.querySelector('#ll-cal-monthpane'), st, { rerender, notify, compactV: false, compactH: false, split: true });
+        renderDayDetail(root.querySelector('#ll-cal-daypane'), st, ds, { rerender, notify, embedded: true });
+        return;
+    }
+
+    if (detailDate) { renderDayDetail(root, st, detailDate, { rerender, notify }); return; }
+
+    const sc = getPaneSizeClass(root);
+    const compactV = sc.v === 'compact';
+    const compactH = sc.h === 'compact';
+    // Apple HIG：矮容器优先展示当日时间轴，整月按月视图主动切换，避免整月网格被裁切
+    if (compactV && compactView === 'day') {
+        renderDayDetail(root, st, st.worldTime.date, { rerender, notify, compactMode: true });
+        return;
+    }
+    renderMonthPane(root, st, { rerender, notify, compactV, compactH, split: false });
 }

@@ -19,6 +19,8 @@ export const LIFELINK_TASKS = [
     { id: 'storyScan', label: '正楼增量回流扫描', tier: 'lite' },
     { id: 'storyDigest', label: '正楼记忆摘要压缩', tier: 'lite' },
     { id: 'itemAppraise', label: '背包物品参考估价', tier: 'lite' },
+    { id: 'rideHail', label: '网约车派单与司机', tier: 'main' },
+    { id: 'foodOrder', label: '外卖商家菜品生成', tier: 'main' },
     { id: 'worldProfile', label: '世界观画像识别', tier: 'main' },
 ];
 
@@ -124,6 +126,7 @@ export function createDefaultSettings() {
                 tieba: true,
                 douyin: true,
                 commerce: true,
+                food: true,
             },
         },
         // MVU / 状态栏同步

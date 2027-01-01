@@ -3,7 +3,8 @@
  * 支持现实时间代付有效期、自动过期取消、用户主动取消、失败重试、防跨会话串写与竞态锁
  */
 
-import { formatMoney, getActiveChatId } from './utils.js';
+import { getActiveChatId } from './utils.js';
+import { formatWorldMoney } from './world-profile-session.js';
 import { getChatState, saveChatState, appendChatMessage, upsertContact, recordPendingStoryEvent } from './storage.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { openFormDialog } from './ui-dialog.js';
@@ -128,14 +129,14 @@ export async function runPayRequestDecision({ chatId, peerNorm, msgId, rerender 
                         emitDanmakuNotice({
                             app: 'wechat',
                             title: `${peer.name} 已为你代付`,
-                            body: `${liveCard.title} (${formatMoney(liveCard.price, cur)}) 已下单`,
+                            body: `${liveCard.title} (${formatWorldMoney(liveCard.price, cur)}) 已下单`,
                             peerNorm: peer.norm,
                         });
                     }
                 } else {
                     liveCard.payStatus = 'refused';
                     liveCard.endedAt = Date.now();
-                    recordPendingStoryEvent(`请${peer.name}代付「${liveCard.title}」(${formatMoney(liveCard.price, cur)})，对方婉拒了`, { type: 'commerce', tier: 'ambient', chatId });
+                    recordPendingStoryEvent(`请${peer.name}代付「${liveCard.title}」，对方婉拒了`, { type: 'commerce', tier: 'ambient', chatId });
                 }
             }
             saveChatState();
@@ -185,7 +186,7 @@ export async function openShareToWeChatDialog({
                 name: 'mode', label: '发送方式', type: 'select', value: 'share',
                 options: [
                     { value: 'share', label: '转发分享（问意见 / 种草）' },
-                    { value: 'pay_request', label: `发起好友代付（${formatMoney(price, cur)}）` },
+                    { value: 'pay_request', label: `发起好友代付（${formatWorldMoney(price, cur)}）` },
                 ],
             },
             { name: 'ttl', label: '代付有效期（现实时间）', type: 'select', value: '120', options: PAY_TTL_OPTIONS, visibleWhen: (vals) => vals.mode === 'pay_request' },

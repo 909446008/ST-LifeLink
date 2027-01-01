@@ -2,14 +2,15 @@
  * ST-LifeLink · 三端差异化桌面「委托任务」小组件（AI 依上下文派发 / 完成领奖 / 重摇 / 放弃）
  */
 
-import { escapeHtml, formatMoney } from './utils.js';
+import { escapeHtml } from './utils.js';
+import { formatWorldMoney } from './world-profile-session.js';
 import { generateQuest, completeQuest, abandonQuest } from './life-engine.js';
 import { openAppByName } from './app-registry.js';
 import { getChatState } from './storage.js';
 
 function formatRewardText(q, currency) {
     const parts = [];
-    if (q.rewardMoney > 0) parts.push(formatMoney(q.rewardMoney, currency));
+    if (q.rewardMoney > 0) parts.push(formatWorldMoney(q.rewardMoney, currency));
     if (q.rewardItem?.name) parts.push(q.rewardItem.name);
     if (q.rewardAffectionPeer && q.rewardAffectionDelta) {
         parts.push(`${q.rewardAffectionPeer}好感${q.rewardAffectionDelta > 0 ? '+' : ''}${q.rewardAffectionDelta}`);

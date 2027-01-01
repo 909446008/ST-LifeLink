@@ -148,6 +148,22 @@ export function applyChangeInverse(st, ch) {
         }
         return { ok: true };
     }
+    if (path === 'peerChats' && op === 'push') {
+        if (Array.isArray(st.peerChats)) {
+            const i = st.peerChats.findIndex((r) => r?.id === ch.id);
+            if (i >= 0) st.peerChats.splice(i, 1);
+        }
+        return { ok: true };
+    }
+    if (path.startsWith('qqTempChats.') && op === 'push') {
+        const norm = path.slice('qqTempChats.'.length);
+        const chat = st.qqTempChats?.[norm];
+        if (chat && Array.isArray(chat.messages)) {
+            const i = chat.messages.findIndex((m) => m?.id === ch.id);
+            if (i >= 0) chat.messages.splice(i, 1);
+        }
+        return { ok: true };
+    }
     return { ok: true };
 }
 

@@ -31,6 +31,8 @@ export function createEmptyChatState() {
         chats: {}, // norm -> [{ id, sender('user'|'npc'|'system'), kind('text'|'sticker'|'transfer'|'recalled'), text, originalText, sticker, amount, transferStatus, time, unread }]
         moments: [], // { id, author, norm, text, mood, time, likes:[], comments:[{ author, text }] }
         qqGroups: [{ id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] }],
+        qqPresence: { user: { mode: 'online', customText: '', source: 'manual', updatedWorldAt: '' } },
+        qqTempChats: {}, // P5-L12：群临时会话，与 chats / peerChats 分存储
         qzone: [], // { id, author, norm, text, mood, time, likes:[], comments:[] }
         tieba: { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] },
         douyin: { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } },
@@ -92,6 +94,8 @@ export function getChatState(chatId = '') {
     if (st.wallet.initialized === undefined) st.wallet.initialized = (Number(st.wallet.balance) > 0 || (st.wallet.ledger || []).length > 0);
     if (!Array.isArray(st.quests)) st.quests = [];
     if (!Array.isArray(st.qqGroups)) st.qqGroups = [{ id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] }];
+    if (!st.qqPresence || typeof st.qqPresence !== 'object') st.qqPresence = { user: { mode: 'online', customText: '', source: 'manual', updatedWorldAt: '' } };
+    if (!st.qqTempChats || typeof st.qqTempChats !== 'object' || Array.isArray(st.qqTempChats)) st.qqTempChats = {};
     if (!Array.isArray(st.qzone)) st.qzone = [];
     if (!st.tieba || typeof st.tieba !== 'object') st.tieba = { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] };
     if (!st.douyin || typeof st.douyin !== 'object') st.douyin = { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } };
@@ -148,6 +152,7 @@ export function upsertContact(partial = {}, chatId = '') {
     }
     if (Number.isFinite(Number(partial.affection))) {
         c.affection = Math.max(0, Math.min(100, Number(partial.affection)));
+        if (partial.manual) markManualField(st, 'contact:' + c.norm + ':affection');
     }
     if (partial.moodAvatars && typeof partial.moodAvatars === 'object') {
         c.moodAvatars = { ...(c.moodAvatars || {}), ...partial.moodAvatars };
@@ -195,6 +200,8 @@ export function appendChatMessage(norm, msg, chatId = '') {
         amount: Number(msg.amount) || 0,
         transferStatus: msg.transferStatus || '', // pending | accepted | rejected
         card: msg.card || null, // share_card | pay_request 分享/代付卡片载荷
+        loc: msg.loc || null, // location 位置卡载荷：{ placeId, name, note }，不存坐标
+        date: msg.date || st.worldTime?.date || '', // 剧情日，供 QQ 火花按连续剧情日派生
         time: msg.time || st.worldTime.time || '12:00',
         unread: Boolean(msg.unread),
         source: msg.source || '',
@@ -208,6 +215,25 @@ export function appendChatMessage(norm, msg, chatId = '') {
     return item;
 }
 
+/**
+ * 手动字段保护：用户手动改过的字段在 10 分钟内不被正文扫描 / MVU 覆盖，AI 的建议进对账清单
+ * 记录在 chatState.manualLocks = { 'wallet.balance': ts, 'contact:<norm>:affection': ts }
+ */
+const MANUAL_LOCK_MS = 10 * 60 * 1000;
+export function markManualField(st, key) {
+    if (!st || !key) return;
+    if (!st.manualLocks || typeof st.manualLocks !== 'object') st.manualLocks = {};
+    st.manualLocks[key] = Date.now();
+}
+export function isManualLocked(st, key) {
+    const ts = Number(st?.manualLocks?.[key] || 0);
+    if (!ts) return false;
+    if (Date.now() - ts > MANUAL_LOCK_MS) {
+        try { delete st.manualLocks[key]; } catch { /* ignore */ }
+        return false;
+    }
+    return true;
+}
 export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chatId = '' } = {}) {
     const st = getChatState(chatId);
     const d = Number(delta) || 0;
@@ -215,6 +241,7 @@ export function adjustWallet(delta, reason, { peer = '', source = 'wechat', chat
     if (d < 0 && next < 0) return { ok: false, error: '零钱余额不足' };
     st.wallet.balance = next;
     st.wallet.initialized = true;
+    if (source === 'manual') markManualField(st, 'wallet.balance');
     st.wallet.ledger.unshift({
         id: uid('tx'),
         delta: d,

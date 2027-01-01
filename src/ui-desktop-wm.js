@@ -5,6 +5,7 @@
 import { escapeHtml } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { registerSessionResetHook } from './storage.js';
+import { listLayoutMode } from './ui-size-class.js';
 
 let zSeed = 20;
 const WIN_MIN_W = 340;
@@ -80,12 +81,14 @@ export function openOrFocusDesktopWindow(appMeta, stageRect) {
         win.z = ++zSeed;
         return win;
     }
-    const sw = Math.max(680, stageRect?.width || 960);
+    // 首次打开壳时舞台尚未挂载（stageRect 缺失），按桌面壳常规宽 1160 估算，保证宽窗默认 1120（≥1080 多列）
+    const sw = Math.max(680, stageRect?.width || 1160);
     const sh = Math.max(460, stageRect?.height || 600);
-    const isWide = ['wechat', 'qq', 'settings', 'contacts', 'taobao', 'xianyu', 'map', 'ride', 'food'].includes(appMeta.id);
+    const isWide = ['wechat', 'qq', 'settings', 'contacts', 'tieba', 'calendar', 'notes', 'taobao', 'xianyu', 'map', 'ride', 'food'].includes(appMeta.id);
     const saved = loadSavedGeom(appMeta.id);
     const offset = (windows.length % 5) * 28;
-    const w = Math.max(WIN_MIN_W, Math.min(sw - 24, saved?.w ?? Math.min(sw - 32, isWide ? 720 : 500)));
+    // P4c：电脑端宽窗默认给到 1120（≥1080 多列），窄窗仍按容器宽自动降为双栏 / 单列
+    const w = Math.max(WIN_MIN_W, Math.min(sw - 24, saved?.w ?? Math.min(sw - 32, isWide ? 1120 : 500)));
     const h = Math.max(WIN_MIN_H, Math.min(sh - 24, saved?.h ?? Math.min(sh - 32, isWide ? 560 : 500)));
     win = {
         id: `win_${appMeta.id}`,
@@ -217,6 +220,7 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange,
                 e.stopPropagation();
                 const sx = e.clientX, sy = e.clientY;
                 const o = { x: win.x, y: win.y, w: win.w, h: win.h };
+                const oLayout = listLayoutMode(el.querySelector('.ll-mac-wbody')?.clientWidth || o.w);
                 const oTier = getWindowSizeTier(o.w);
                 setInteracting(true);
                 const move = (ev) => {
@@ -247,7 +251,9 @@ export function renderDesktopWindows(stageEl, { renderAppContent, onStateChange,
                     saveWinGeom(win.appId);
                     // 跨入/跨出单栏档时需要重建应用结构（列表与详情两级页），其余档位纯 CSS 实时切换
                     const endTier = getWindowSizeTier(win.w);
-                    if ((oTier === 'mini') !== (endTier === 'mini')) onStateChange();
+                    const endLayout = listLayoutMode(el.querySelector('.ll-mac-wbody')?.clientWidth || win.w);
+                    // 跨单栏档（mini）或跨列表双栏 / 多列断点（760 / 1080）时重建应用结构
+                    if ((oTier === 'mini') !== (endTier === 'mini') || oLayout !== endLayout) onStateChange();
                 };
                 window.addEventListener('pointermove', move);
                 window.addEventListener('pointerup', up);

@@ -2,7 +2,8 @@
  * ST-LifeLink · 资产推演、随机委托任务与主动生态执行引擎
  */
 
-import { getSTContext, parseJsonLoose, uid, formatMoney, normalizeName } from './utils.js';
+import { getSTContext, parseJsonLoose, uid, normalizeName } from './utils.js';
+import { formatWorldMoney } from './world-profile-session.js';
 import { getSettings } from './settings.js';
 import {
     getChatState,
@@ -60,10 +61,10 @@ export async function rollInitialWalletBalance() {
         source: 'init',
     });
     if (st.wallet.ledger.length > 120) st.wallet.ledger = st.wallet.ledger.slice(0, 120);
-    recordPendingStoryEvent(`确认了当前随身可用资金为 ${formatMoney(bal, cur)}（${reason}）`, {
+    recordPendingStoryEvent(`确认了当前随身可用资金（${reason}）`, {
         type: 'wallet',
         tier: 'core',
-        mvuHint: `当前余额为 ${formatMoney(bal, cur)}`,
+        mvuHint: '',
     });
     saveChatState();
     syncPromptInjectionToST();
@@ -115,24 +116,27 @@ export function completeQuest(questId) {
     const q = st.quests.find((x) => x.id === questId && x.status === 'active');
     if (!q) return null;
     q.status = 'done';
-    const rewards = [];
+    const rewards = []; // 用户可见 toast 用画像币
+    const storyRewards = []; // 注入面不露金额
     const hints = [];
     if (q.rewardMoney > 0) {
         adjustWallet(q.rewardMoney, `委托奖励 · ${q.title}`, { source: 'quest' });
-        rewards.push(formatMoney(q.rewardMoney, st.wallet.currency));
-        hints.push(`余额增加 ${formatMoney(q.rewardMoney, st.wallet.currency)}`);
+        rewards.push(formatWorldMoney(q.rewardMoney, st.wallet.currency));
+        storyRewards.push('金钱奖励');
     }
     if (q.rewardItem?.name) {
         upsertBackpackItem({ name: q.rewardItem.name, qtyDelta: 1, desc: q.rewardItem.desc, estimatedPrice: q.rewardItem.price, source: 'quest' });
         rewards.push(`物品「${q.rewardItem.name}」`);
+        storyRewards.push(`物品「${q.rewardItem.name}」`);
         hints.push(`背包新增物品「${q.rewardItem.name}」`);
     }
     if (q.rewardAffectionPeer && q.rewardAffectionDelta) {
         const c = st.contacts.find((x) => normalizeName(x.name) === normalizeName(q.rewardAffectionPeer));
         if (c) c.affection = Math.max(-100, Math.min(100, (Number(c.affection) || 50) + q.rewardAffectionDelta));
         rewards.push(`${q.rewardAffectionPeer}好感${q.rewardAffectionDelta > 0 ? '+' : ''}${q.rewardAffectionDelta}`);
+        storyRewards.push(`${q.rewardAffectionPeer}好感${q.rewardAffectionDelta > 0 ? '+' : ''}${q.rewardAffectionDelta}`);
     }
-    recordPendingStoryEvent(`完成了委托「${q.title}」，获得${rewards.join('、') || '经验'}`, {
+    recordPendingStoryEvent(`完成了委托「${q.title}」，获得${storyRewards.join('、') || '经验'}`, {
         type: 'quest',
         tier: 'core',
         mvuHint: hints.join('；'),
@@ -183,7 +187,7 @@ export async function runProactiveAppAction(appKey) {
     }
     if (appKey === 'quest') {
         const q = await generateQuest();
-        return { app: 'quest', title: '新委托任务', body: `${q.title}（奖励 ${q.rewardMoney ? formatMoney(q.rewardMoney, st.wallet.currency) : (q.rewardItem?.name || '好感')}）` };
+        return { app: 'quest', title: '新委托任务', body: `${q.title}（奖励 ${q.rewardMoney ? formatWorldMoney(q.rewardMoney, st.wallet.currency) : (q.rewardItem?.name || '好感')}）` };
     }
     if (appKey === 'moments' && friends.length > 0) {
         const peer = friends[Math.floor(Math.random() * friends.length)];

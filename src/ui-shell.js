@@ -2,7 +2,8 @@
  * ST-LifeLink · 三端苹果风操作系统外壳（iOS 主屏 / iPadOS 横屏桌面 / macOS 多窗口）+ 极简 L 悬浮球
  */
 
-import { escapeHtml, formatWorldClock, formatMoney, isMobileViewport } from './utils.js';
+import { escapeHtml, formatWorldClock, isMobileViewport } from './utils.js';
+import { getWorldAppLabel, isWorldAppVisible, formatWorldMoney } from './world-profile-session.js';
 import { detectDeviceClass, readSharedFormFactor, resolveFormFactor, observeContainer } from './form-factor.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, syncContactsFromBubbleBridge, registerSessionResetHook } from './storage.js';
@@ -60,6 +61,17 @@ const APPS = [
     { id: 'food', label: '外卖', bg: APP_ICON_BG.food, shellOnly: true },
     { id: 'settings', label: '设置', bg: APP_ICON_BG.settings },
 ];
+
+/** 按世界观画像派生当前可见 App 与显示名：settings 永不改名/隐藏；总开关关时与 APPS 等价 */
+function shellApps() {
+    const out = [];
+    for (const a of APPS) {
+        if (!isWorldAppVisible(a.id)) continue;
+        const label = getWorldAppLabel(a.id);
+        out.push(label && label !== a.label ? { ...a, label } : a);
+    }
+    return out;
+}
 
 // Dock 唯一配置源：三端图标顺序一致，仅按屏幕容量增减
 const DOCK_IDS = {
@@ -377,9 +389,10 @@ function syncFocusLabel() {
     if (!focusEl) return;
     const mode = getEffectiveShellMode();
     const curId = mode === 'desktop' ? getFocusedDesktopAppId() : activeApp;
-    const meta = APPS.find((a) => a.id === curId);
+    const apps = shellApps();
+    const meta = apps.find((a) => a.id === curId);
     if (mode === 'tablet') {
-        const splitMeta = APPS.find((a) => a.id === getTabletSplitAppId());
+        const splitMeta = apps.find((a) => a.id === getTabletSplitAppId());
         focusEl.textContent = splitMeta ? `${meta?.label || '主屏幕'} · ${splitMeta.label}` : (meta?.label || '主屏幕');
         focusEl.style.display = 'inline';
     } else {
@@ -432,7 +445,7 @@ function renderAppInto(appId, container) {
         rerender: appId === 'settings' ? () => renderShellContent() : rerenderLocal,
         notify: showToastNotice,
         openApp: (id) => {
-            const meta = APPS.find((a) => a.id === id);
+            const meta = shellApps().find((a) => a.id === id);
             if (!meta) return;
             if (getEffectiveShellMode() === 'desktop') openOrFocusDesktopWindow(meta, overlayEl?.querySelector('#ll-stage')?.getBoundingClientRect());
             else activeApp = id;
@@ -443,7 +456,7 @@ function renderAppInto(appId, container) {
             wechatSubView = 'chats';
             if (getEffectiveShellMode() === 'desktop') {
                 const stage = overlayEl?.querySelector('#ll-stage');
-                openOrFocusDesktopWindow(APPS[0], stage?.getBoundingClientRect());
+                openOrFocusDesktopWindow(shellApps().find((a) => a.id === 'wechat') || APPS[0], stage?.getBoundingClientRect());
             } else {
                 activeApp = 'wechat';
             }
@@ -486,6 +499,7 @@ export function renderShellContent() {
     lastRenderedShellMode = mode;
     const effTheme = getEffectiveThemeMode();
     const unread = getUnreadCount();
+    const apps = shellApps();
 
     overlayEl.className = `ll-overlay ll-mode-${mode}${!activeApp && mode !== 'desktop' ? ' is-homescreen' : ''}`;
     applyLifeLinkTheme(overlayEl, fabEl);
@@ -522,7 +536,7 @@ export function renderShellContent() {
     const scrollSnap = snapshotScrollPositions(stage);
 
     const openApp = (id) => {
-        const meta = APPS.find((a) => a.id === id);
+        const meta = apps.find((a) => a.id === id);
         if (!meta) return;
         if (mode === 'desktop') openOrFocusDesktopWindow(meta, stage.getBoundingClientRect());
         else activeApp = id;
@@ -533,7 +547,7 @@ export function renderShellContent() {
         homeBar.style.display = 'none';
         dock.style.display = 'flex';
         const runningIds = new Set(getOpenDesktopWindows().map((w) => w.appId));
-        dock.innerHTML = DOCK_IDS.desktop.map((id) => APPS.find((a) => a.id === id)).filter(Boolean)
+        dock.innerHTML = DOCK_IDS.desktop.map((id) => apps.find((a) => a.id === id)).filter(Boolean)
             .map((a) => appIconHtml(a, unread, runningIds.has(a.id))).join('');
         stage.innerHTML = '<div class="ll-mac-widgets-layer" id="ll-mac-widgets"></div><div class="ll-mac-wins-layer" id="ll-mac-wins"></div>';
         renderDesktopWidgetsLayer(stage.querySelector('#ll-mac-widgets'), stage, {
@@ -584,15 +598,15 @@ export function renderShellContent() {
     } else if (!activeApp) {
         homeBar.style.display = 'none';
         if (mode === 'tablet') {
-            renderTabletHome(stage, dock, { st, apps: APPS, dockIds: DOCK_IDS.tablet, unread, appIconHtml, openApp, rerender: () => renderShellContent(), notify: showToastNotice });
+            renderTabletHome(stage, dock, { st, apps, dockIds: DOCK_IDS.tablet, unread, appIconHtml, openApp, rerender: () => renderShellContent(), notify: showToastNotice });
         } else {
             dock.style.display = 'flex';
             const dockSet = new Set(DOCK_IDS.phone);
-            const dockApps = APPS.filter((a) => dockSet.has(a.id));
+            const dockApps = apps.filter((a) => dockSet.has(a.id));
             const syncSummary = getReadOnlySyncSummary();
             dock.innerHTML = dockApps.map((a) => appIconHtml(a, unread, false)).join('');
             const groupHtml = PHONE_APP_GROUPS.map((g) => {
-                const items = g.ids.map((id) => APPS.find((a) => a.id === id)).filter((a) => a && !dockSet.has(a.id));
+                const items = g.ids.map((id) => apps.find((a) => a.id === id)).filter((a) => a && !dockSet.has(a.id));
                 if (!items.length) return '';
                 const tiles = items.map((a) => {
                     const badge = getAppBadgeCount(a.id);
@@ -615,7 +629,7 @@ export function renderShellContent() {
                         <div class="ll-widget-card">
                             <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
                             <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
-                            <div class="ll-wid-row"><span>零钱 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
+                            <div class="ll-wid-row"><span>零钱 ${st.wallet.initialized ? escapeHtml(formatWorldMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span><span>待办 ${st.notes.filter((n) => !n.done).length}</span></div>
                         </div>
                         ${buildQuestWidgetHtml(st, 'phone')}
                     </div>
@@ -630,7 +644,7 @@ export function renderShellContent() {
         dock.style.display = 'none';
         renderTabletAppStage(stage, {
             activeApp,
-            apps: APPS,
+            apps,
             unread,
             appIconHtml,
             renderAppInto,
@@ -641,7 +655,7 @@ export function renderShellContent() {
         });
         restoreScrollPositions(stage, scrollSnap);
     } else {
-        const meta = APPS.find((a) => a.id === activeApp);
+        const meta = apps.find((a) => a.id === activeApp);
         dock.style.display = 'none';
         setPhoneTabs(null);
         stage.innerHTML = `
@@ -721,6 +735,7 @@ export function openLifeLinkShell(target = '') {
                     <span class="ll-apple-mark">L</span>
                     <b id="ll-focus-app">主屏幕</b>
                     <span class="ll-clock" id="ll-clock"></span>
+                    <button type="button" class="ll-close" id="ll-close" aria-label="关闭">×</button>
                 </div>
                 <span class="ll-island" id="ll-island" style="display:none;"><i></i></span>
                 <div class="ll-mb-right">
@@ -731,7 +746,6 @@ export function openLifeLinkShell(target = '') {
                         <button type="button" data-tm="light" title="浅色模式">浅</button>
                         <button type="button" data-tm="dark" title="深色模式">深</button>
                     </div>
-                    <button type="button" class="ll-close" id="ll-close" aria-label="关闭">×</button>
                 </div>
             </div>
             <main class="ll-stage" id="ll-stage"></main>

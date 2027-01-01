@@ -7,7 +7,7 @@
 
 import { getSTContext, normalizeName } from './utils.js';
 import { getSettings } from './settings.js';
-import { getChatState, saveChatState, upsertBackpackItem, upsertContact } from './storage.js';
+import { getChatState, saveChatState, upsertBackpackItem, upsertContact, isManualLocked } from './storage.js';
 import { pushJournalEntry } from './sync-journal.js';
 import { parseWorldTimeText, applyWorldTimePatch } from './world-clock.js';
 
@@ -128,12 +128,15 @@ export function syncFromMvuToLifeLink(chatId = '') {
         const raw = getByPath(root, paths.money);
         const num = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/[^\d.-]/g, ''));
         if (Number.isFinite(num) && (num !== st.wallet.balance || !st.wallet.initialized)) {
+            // 手动刚改过钱包：MVU 不覆盖
+            if (!isManualLocked(st, 'wallet.balance')) {
             const before = Number(st.wallet.balance) || 0;
             st.wallet.balance = num;
             st.wallet.initialized = true;
             changes++;
             // 记入差异日志：重 roll 回退时能撤回 MVU 来源的余额覆盖
             try { pushJournalEntry(st, { path: 'wallet.balance', op: 'set', id: '', before, after: num, cat: 'wallet', label: 'MVU 余额 ' + before + '→' + num }); } catch { /* journal 不可用时静默 */ }
+            }
         }
     }
 

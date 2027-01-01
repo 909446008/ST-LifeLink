@@ -4,7 +4,8 @@
 
 import { escapeHtml } from './utils.js';
 import { svgIcon } from './ui-icons.js';
-import { prepareAttachmentFromFile, extractImageFromClipboardEvent, formatFileSize } from './media-attach.js';
+import { extractImageFromClipboardEvent, formatFileSize } from './media-attach.js';
+import { stageAttachmentFromFile } from './attachment-bridge.js';
 import { createVoiceRecorderSession } from './voice-input.js';
 import { renderStickerDrawer } from './ui-wechat-parts.js';
 import { openFormDialog } from './ui-dialog.js';
@@ -66,7 +67,7 @@ export function mountChatComposer(hostEl, {
 
     const stageFile = async (file) => {
         if (!file) return;
-        try { pendingAtt = await prepareAttachmentFromFile(file); renderAtt(); }
+        try { pendingAtt = await stageAttachmentFromFile(file); renderAtt(); }
         catch (err) { notify?.(`读取附件失败：${err.message}`, 'error'); }
     };
 

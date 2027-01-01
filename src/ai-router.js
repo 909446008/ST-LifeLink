@@ -208,6 +208,8 @@ export async function runLifeLinkAi({
     maxTokens = DEFAULT_MAX_TOKENS,
     timeoutMs = 120000,
 }) {
+    // 双装时可在 BubbleSkin 把某任务设为「不启用模型」：直接跳过本次模型调用
+    if (resolveModelRefForTask(task) === '__disabled__') return '';
     // 默认放开输出上限至 35000，超时保底 120 秒以适配推理/思考模型
     const safeMaxTokens = Math.max(DEFAULT_MAX_TOKENS, Number(maxTokens) || DEFAULT_MAX_TOKENS);
     const safeTimeoutMs = Math.max(120000, Number(timeoutMs) || 120000);

@@ -2,10 +2,10 @@
 
 面向 SillyTavern / Luker 的三端联动生活系统扩展。把剧情延伸到手机、平板与电脑上的日常应用，并与正文双向同步；可独立运行，也可与 [ST-BubbleSkin](https://github.com/909446008/ST-BubbleSkin) 联动。
 
-![手机主屏](docs/screenshots/phone-home.png)
+![手机主屏](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/phone-home.png)
 *手机主屏*
 
-![电脑桌面与小组件](docs/screenshots/desktop-home.png)
+![电脑桌面与小组件](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/desktop-home.png)
 *电脑桌面与小组件*
 
 ## 快速安装
@@ -27,10 +27,10 @@ https://github.com/909446008/ST-LifeLink
 <details>
 <summary>展开三端外壳、窗口与皮肤</summary>
 
-![电脑端多窗口](docs/screenshots/lifelink-desktop-shell.png)
+![电脑端多窗口](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/lifelink-desktop-shell.png)
 *电脑端：多窗口同屏*
 
-![平板主屏](docs/screenshots/tablet-home.png)
+![平板主屏](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/tablet-home.png)
 *平板主屏*
 
 - **手机（iOS）**：灵动岛、两级栈式导航、底部返回条与系统安全区；输入框弹起软键盘不会触发整层重绘。
@@ -48,16 +48,16 @@ https://github.com/909446008/ST-LifeLink
 <details>
 <summary>展开各应用与主动生态</summary>
 
-![微信会话列表](docs/screenshots/phone-wechat.png)
+![微信会话列表](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/phone-wechat.png)
 *微信会话列表*
 
-![微信会话](docs/screenshots/lifelink-phone-wechat.png)
+![微信会话](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/lifelink-phone-wechat.png)
 *微信会话*
 
-![日历](docs/screenshots/phone-calendar.png)
+![日历](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/phone-calendar.png)
 *日历*
 
-![淘宝商品列表](docs/screenshots/lifelink-phone-taobao.png)
+![淘宝商品列表](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/lifelink-phone-taobao.png)
 *淘宝商品列表*
 
 - **微信**：分条连发、对方正在输入、撤回与查看原话、拉黑 / 已读不回、零钱转账；朋友圈发帖、点赞与评论，配图可生图；聊天可切原生气泡或联动 BubbleSkin 角色气泡；表情包记下来源角色名；输入框支持粘贴截图（`Ctrl+V`）、相册 / 拍照发图，以及文本 / 代码文件直读（上限 35,000 字）；语音条、转写与朗读；全应用转发到微信；好友代付卡片支持主动取消、现实时间有效期倒计时与超时自动取消，失败可重试。
@@ -107,7 +107,7 @@ https://github.com/909446008/ST-LifeLink
 <details>
 <summary>展开设置页与桥接范围</summary>
 
-![设置 · 通用](docs/screenshots/desktop-settings.png)
+![设置 · 通用](https://raw.githubusercontent.com/909446008/ST-LifeLink/docs/docs/screenshots/desktop-settings.png)
 *设置 · 通用*
 
 - **通用**：启用开关、悬浮入口、跟随酒馆皮肤或内置皮肤、外观三态（自动 / 浅 / 深）、设备形态锁定、正楼自动同步与注入开关。

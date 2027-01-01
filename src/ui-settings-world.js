@@ -13,6 +13,8 @@ import {
     runWorldProfileExtraction, applyWorldProfileExtraction, isWorldProfileStale,
 } from './world-profile-session.js';
 import { renderWorldProfileReport, renderWorldProfileEditor } from './ui-world-profile.js';
+import { startWorldProfilePreview, getEffectiveWorldSettings } from './world-profile-session.js';
+import { installWorldPreviewBanner } from './ui-world-preview-banner.js';
 import { createEmptyWorldProfile, normalizeWorldProfile, serializeProfile, deserializeProfile } from './world-profile.js';
 
 const SOURCE_LABELS = Object.freeze({
@@ -89,14 +91,21 @@ export function openWorldProfileDialog({
             defaultSelected: defaultSelected === null ? undefined : defaultSelected,
             onCancel: () => { close(); fireCancel(); },
             onApply: (domains, info) => { if (typeof onApply === 'function') onApply(domains, info || {}); },
+            onPreview: (domains) => {
+                installWorldPreviewBanner();
+                close();
+                startWorldProfilePreview(normalizeWorldProfile(profile), { domains });
+                if (typeof rerender === 'function') { try { rerender(); } catch { /* ignore */ } }
+            },
         });
     }
     return { close, overlay };
 }
 
-export function renderWorldSettingsPane(body, { notify, localRerender } = {}) {
+export function renderWorldSettingsPane(body, { notify, localRerender, rerender } = {}) {
     if (!body) return;
     const say = typeof notify === 'function' ? notify : () => {};
+    const refreshShell = () => { if (typeof rerender === 'function') { try { rerender(); } catch { /* ignore */ } } };
     const rerenderPane = typeof localRerender === 'function' ? localRerender : () => {};
     const wp = getWorldProfileSettings();
     const profile = loadWorldProfile();
@@ -157,12 +166,13 @@ export function renderWorldSettingsPane(body, { notify, localRerender } = {}) {
     body.querySelector('#ll-wp-en').onchange = (e) => {
         setWorldProfileEnabled(e.target.checked);
         rerenderPane();
+        refreshShell();
     };
     body.querySelectorAll('input[data-wp-src]').forEach((el) => {
         el.onchange = () => { updateWorldProfileSettings({ sources: { [el.dataset.wpSrc]: el.checked } }); };
     });
     body.querySelectorAll('input[data-wp-dom]').forEach((el) => {
-        el.onchange = () => { updateWorldProfileSettings({ domains: { [el.dataset.wpDom]: el.checked } }); };
+        el.onchange = () => { updateWorldProfileSettings({ domains: { [el.dataset.wpDom]: el.checked } }); refreshShell(); };
     });
     body.querySelectorAll('#ll-wp-policy button').forEach((b) => {
         b.onclick = () => { updateWorldProfileSettings({ existingPolicy: b.dataset.pol }); rerenderPane(); };
@@ -196,6 +206,7 @@ export function renderWorldSettingsPane(body, { notify, localRerender } = {}) {
                     else say(`应用失败：${applied.error || '未知错误'}`, 'error');
                     document.getElementById('ll-wp-overlay')?.remove();
                     rerenderPane();
+                    refreshShell();
                 },
                 onCancel: () => { setLine('已取消本次识别结果'); },
             });
@@ -228,7 +239,7 @@ export function renderWorldSettingsPane(body, { notify, localRerender } = {}) {
                     meta: { cacheKey: m?.cacheKey || '', openingId: m?.openingId || '', stale: Boolean(m?.stale) },
                 });
             },
-            onCancel: () => rerenderPane(),
+            onCancel: () => { rerenderPane(); refreshShell(); },
         });
     };
 
@@ -256,6 +267,7 @@ export function renderWorldSettingsPane(body, { notify, localRerender } = {}) {
                 saveWorldProfile(parsed, { source: 'manual' });
                 say('画像已导入');
                 rerenderPane();
+                refreshShell();
             } catch (err) {
                 setLine(`导入失败：${err?.message || '文件无效'}`, 'is-err');
                 say(`导入失败：${err?.message || '文件无效'}`, 'error');
@@ -268,5 +280,6 @@ export function renderWorldSettingsPane(body, { notify, localRerender } = {}) {
         clearWorldProfile();
         say('已清除当前会话画像');
         rerenderPane();
+        refreshShell();
     }, { confirmText: '清除画像？' });
 }

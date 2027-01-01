@@ -5,7 +5,8 @@
  * - 全部支持自由拖拽定位 + 右下角自由放大缩小，自动持久化
  */
 
-import { escapeHtml, formatMoney } from './utils.js';
+import { escapeHtml } from './utils.js';
+import { formatWorldMoney } from './world-profile-session.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, saveChatState } from './storage.js';
 import { advanceWorldDay, worldTimeSourceLabel } from './world-clock.js';
@@ -132,7 +133,7 @@ export function renderDesktopWidgetsLayer(layerEl, stageEl, { openApp, rerender,
 
     // 2. 钱包与背包组件
     const walletCard = createWidgetCard(stageEl, 'wallet', '零钱与背包', store.items.wallet, `
-        <div class="ll-dwid-money" data-dwid-money>${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, cur)) : '未推演'}</div>
+        <div class="ll-dwid-money" data-dwid-money>${st.wallet.initialized ? escapeHtml(formatWorldMoney(st.wallet.balance, cur)) : '未推演'}</div>
         <div class="ll-dwid-sub" data-dwid-wsub>${st.wallet.originNote ? escapeHtml(st.wallet.originNote) : `背包 ${ownedCount} 件物品`}</div>
         <div class="ll-dwid-foot">
             <button type="button" class="ll-btn-xs ll-btn-pri" data-act="roll">${st.wallet.initialized ? '重摇' : 'AI 推演'}</button>
@@ -145,7 +146,7 @@ export function renderDesktopWidgetsLayer(layerEl, stageEl, { openApp, rerender,
         try {
             const res = await rollInitialWalletBalance();
             tryDirectWriteMvuBalance(res.balance);
-            notify(`已设定初始资金 ${formatMoney(res.balance, res.currency)}`);
+            notify(`已设定初始资金 ${formatWorldMoney(res.balance, res.currency)}`);
             rerender();
         } catch (err) {
             notify(`推演失败：${err.message}`, 'error');
@@ -174,7 +175,7 @@ export function syncDesktopWidgetsContent(layerEl) {
     const dEl = layerEl.querySelector('[data-dwid-date]');
     if (dEl) dEl.textContent = `${st.worldTime.date} ${st.worldTime.weekday || ''} · ${worldTimeSourceLabel(st.worldTime)}`;
     const mEl = layerEl.querySelector('[data-dwid-money]');
-    if (mEl) mEl.textContent = st.wallet.initialized ? formatMoney(st.wallet.balance, cur) : '未推演';
+    if (mEl) mEl.textContent = st.wallet.initialized ? formatWorldMoney(st.wallet.balance, cur) : '未推演';
     const wsEl = layerEl.querySelector('[data-dwid-wsub]');
     if (wsEl) wsEl.textContent = st.wallet.originNote ? st.wallet.originNote : `背包 ${ownedCount} 件物品`;
     const bEl = layerEl.querySelector('[data-dwid-bag]');

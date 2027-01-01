@@ -8,8 +8,31 @@ import { runLifeLinkAi } from './ai-router.js';
 import { getBridgeCharacterAvatars } from './bridge-client.js';
 import { extractVoiceSamplesForCharacter } from './story-sync.js';
 import { renderPromptMessages } from './prompts.js';
+import { userPresenceOf, QQ_PRESENCE_MODES, visibleUserPresenceForPeers, setQqCharPresenceFromAi } from './qq-presence.js';
 
-function buildCharacterPersonaBrief(contact) {
+// 撤回 peek 文本推导：originalText 优先，缺失时按消息形态兜底（位置卡 / 表情包 / 文本），覆盖存量数据
+export function recalledPeekOf(m) {
+    if (!m) return '';
+    if (m.originalText) return m.originalText;
+    if (m.loc?.name) return `[位置:${m.loc.name}]`;
+    if (m.sticker) return `[表情:${m.sticker.caption || m.sticker.mood || '表情'}]`;
+    return m.text || '';
+}
+
+/** 按角色隔离的私下往来摘要（仅摘要 + 动作结果，不进原文，用户不可见） */
+export function buildPeerCharacterContext(st, characterName) {
+    const list = (st?.peerChats || []).filter((r) => (r.participants || []).includes(characterName)).slice(-2);
+    if (!list.length) return '';
+    const lines = list.map((r) => {
+        const others = (r.participants || []).filter((n) => n !== characterName).join('、');
+        const act = r.action ? `；已做：${r.action}` : '';
+        const sum = r.summary ? `：${String(r.summary).slice(0, 60)}` : '';
+        return `你与${others}私下有过往来${sum}${act}`;
+    });
+    return `【仅你知，用户不可见】${lines.join('；')}。可据此调整态度或含糊暗示，严禁复述具体对话内容或提及「私聊记录」；用户问起只能否认或含糊带过。`;
+}
+
+export function buildCharacterPersonaBrief(contact) {
     const ctx = getSTContext();
     const st = getChatState();
     const norm = contact.norm || normalizeName(contact.name);
@@ -32,6 +55,8 @@ function buildCharacterPersonaBrief(contact) {
         if (mLines.length > 0) parts.push(`记忆档案：\n${mLines.join('；')}`);
     }
     if (contact.note) parts.push(`通讯录备注：${contact.note.slice(0, 4000)}`);
+    const peerCtx = buildPeerCharacterContext(st, contact.name);
+    if (peerCtx) parts.push(peerCtx);
     const voices = extractVoiceSamplesForCharacter(contact.name, 6);
     if (voices.length > 0) {
         parts.push(`正文原声语感示例（严格延续口癖与标点）：\n${voices.map((v) => `「${v}」`).join('\n')}`);
@@ -59,6 +84,7 @@ export async function generateWeChatReply(contact, userAction) {
         if (m.kind === 'image') return `${who}：[发送图片${m.text ? `：${m.text}` : ''}]`;
         if (m.kind === 'file') return `${who}：[发送文件：${m.file?.name || '附件'}]`;
         if (m.kind === 'voice') return `${who}：[语音条] ${m.text}`;
+        if (m.kind === 'location' && m.loc) return `${who}：[位置「${m.loc.name || '未知地点'}」${m.loc.note ? ` · ${m.loc.note}` : ''}]`;
         if (m.kind === 'recalled') return `${who}：[已撤回一条消息]`;
         return `${who}：${m.text}`;
     }).join('\n');
@@ -84,6 +110,9 @@ export async function generateWeChatReply(contact, userAction) {
     } else if (userAction.kind === 'share_card' && userAction.card) {
         const c = userAction.card;
         actionDesc = `用户转发了一条${c.sourceLabel}给你：「${c.title}」${c.price ? `（${st.wallet.currency}${c.price}）` : ''}${c.subtitle ? ` · ${c.subtitle}` : ''}${c.desc ? `，摘要：${c.desc}` : ''}${c.note ? `，附言：「${c.note}」` : ''}。请按你的人设自然点评回应。`;
+    } else if (userAction.kind === 'location' && userAction.loc) {
+        const l = userAction.loc;
+        actionDesc = `用户分享了一个位置给你：「${l.name || '未知地点'}」${l.note ? `（备注：${l.note}）` : ''}。请按人设自然回应：想去可约时间，熟悉可点评，陌生可问在哪。`;
     } else {
         actionDesc = `用户发来微信消息：「${userAction.text}」`;
     }
@@ -97,6 +126,12 @@ export async function generateWeChatReply(contact, userAction) {
         history: history || '（首次聊天）',
         action: actionDesc,
         moods: availableMoods,
+        presence: (() => {
+            const uv = visibleUserPresenceForPeers(st);
+            return uv.actuallyInvisible
+                ? '用户当前表面状态：不在线（不得表现出知道用户在隐身）'
+                : `用户 QQ 状态：${uv.label}${uv.customText ? `（${uv.customText}）` : ''}`;
+        })(),
     });
 
     const messages = userAction.imageDataUrl
@@ -143,7 +178,12 @@ export async function generateWeChatReply(contact, userAction) {
         }
         return { behavior: 'reply', transferDecision: '', payForOrderDecision: '', affectionDelta: 0, messages: [{ kind: 'text', text: rawStr.slice(0, 140) || '……' }] };
     }
-    const msgs = Array.isArray(parsed.messages) ? parsed.messages.filter((m) => m && (m.text || m.kind === 'sticker')).slice(0, 4) : [];
+    if (parsed.presence && parsed.presence.mode) setQqCharPresenceFromAi(st, contact.name, parsed.presence);
+    const msgs = Array.isArray(parsed.messages) ? parsed.messages.filter((m) => m && (m.text || m.kind === 'sticker' || (m.kind === 'location' && m.loc?.name)))
+        .map((m) => m.kind === 'location' && m.loc?.name
+            ? { kind: 'location', loc: { placeId: '', name: String(m.loc.name).trim().slice(0, 40), note: String(m.loc.note || '').trim().slice(0, 80) } }
+            : m)
+        .slice(0, 4) : [];
     return {
         behavior: ['reply', 'ignore', 'block'].includes(parsed.behavior) ? parsed.behavior : 'reply',
         transferDecision: ['accept', 'reject'].includes(parsed.transferDecision) ? parsed.transferDecision : '',

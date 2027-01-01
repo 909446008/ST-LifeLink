@@ -8,9 +8,11 @@ import { getChatState, saveChatState, recordPendingStoryEvent, registerSessionRe
 import { enqueueViaTts, stopTtsPlayback } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateDouyinFeed, generateLiveDanmakuBatch } from './community-engine.js';
+import { enqueueDouyinFeed, enqueueLiveDanmaku } from './gate-wiring.js';
 import { svgIcon } from './ui-icons.js';
 import { enqueueSceneImage, resolveMediaRef } from './media-store.js';
 import { openShareToWeChatDialog } from './share-to-wechat.js';
+import { attachUniversalUpload, attachmentSummary } from './attachment-bridge.js';
 
 let dyMode = 'feed';
 let cmtDrawerOpen = false;
@@ -71,23 +73,29 @@ export function renderDouyinApp(root, { rerender, notify, openWeChatWith }) {
         body.querySelector('#ll-dy-stop').onclick = () => stopTtsPlayback();
         body.querySelector('#ll-dy-wave').onclick = async (e) => {
             const btn = e.currentTarget; btn.disabled = true; btn.textContent = '刷屏中…';
-            try { pushBatch(await generateLiveDanmakuBatch(room.title)); } catch (err) { notify(`生成失败：${err.message}`, 'error'); }
+            try { pushBatch(await enqueueLiveDanmaku(room.title, '', chatId)); } catch (err) { notify(`生成失败：${err.message}`, 'error'); }
             finally { btn.disabled = false; btn.textContent = '来一波弹幕'; }
         };
         const sendDm = async () => {
             const inp = body.querySelector('#ll-dy-dmin'); const txt = inp.value.trim(); if (!txt) return;
             inp.value = ''; room.danmaku.push({ user: userName, gender: 'unknown', text: txt }); saveChatState(); rerender();
-            try { pushBatch(await generateLiveDanmakuBatch(room.title, txt)); } catch { /* ignore */ }
+            try { pushBatch(await enqueueLiveDanmaku(room.title, txt, chatId)); } catch { /* ignore */ }
         };
         body.querySelector('#ll-dy-dmsend').onclick = sendDm;
-        body.querySelector('#ll-dy-dmin').onkeydown = (e) => { if (e.key === 'Enter') sendDm(); };
+        const dmin = body.querySelector('#ll-dy-dmin');
+        dmin.onkeydown = (e) => { if (e.key === 'Enter') sendDm(); };
+        attachUniversalUpload(dmin, async (att) => {
+            const txt = attachmentSummary(att, '发了');
+            room.danmaku.push({ user: userName, gender: 'unknown', text: txt }); saveChatState(); rerender();
+            try { pushBatch(await enqueueLiveDanmaku(room.title, txt, chatId)); } catch { /* ignore */ }
+        }, { container: dmin.parentElement, label: '附件' });
         return;
     }
 
     root.querySelector('#ll-dy-more').onclick = async (e) => {
         const btn = e.currentTarget; btn.disabled = true; btn.textContent = '加载中…';
         try {
-            const batch = await generateDouyinFeed();
+            const batch = await enqueueDouyinFeed(chatId);
             dy.videos = [...batch, ...(dy.videos || [])].slice(0, 20);
             dy.activeIdx = 0; cmtDrawerOpen = false;
             saveChatState(); rerender();
@@ -169,6 +177,13 @@ export function renderDouyinApp(root, { rerender, notify, openWeChatWith }) {
             saveChatState(); syncPromptInjectionToST(); rerender();
         };
         body.querySelector('#ll-dy-csend').onclick = sendCmt;
-        body.querySelector('#ll-dy-cin').onkeydown = (e) => { if (e.key === 'Enter') sendCmt(); };
+        const cin = body.querySelector('#ll-dy-cin');
+        cin.onkeydown = (e) => { if (e.key === 'Enter') sendCmt(); };
+        attachUniversalUpload(cin, (att) => {
+            const txt = attachmentSummary(att, '评论');
+            v.comments.push({ author: userName, text: txt });
+            recordPendingStoryEvent(`你在抖音${txt.slice(0, 60)}`, { type: 'douyin', tier: 'ambient' });
+            saveChatState(); syncPromptInjectionToST(); rerender();
+        }, { container: cin.parentElement, label: '附件' });
     }
 }

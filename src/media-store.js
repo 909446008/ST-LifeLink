@@ -129,6 +129,14 @@ export async function saveMediaBlob(blob) {
 
 export function resolveMediaRef(ref, onReady) {
     if (!ref) return '';
+    // BubbleSkin 图库引用：经桥解码成 blob URL 直接渲染，不复制进 LifeLink 媒体库
+    if (ref.startsWith('idb://')) {
+        const b = getBubbleBridge();
+        if (b && typeof b.resolveAvatarUrl === 'function') {
+            try { return b.resolveAvatarUrl(ref, onReady) || ''; } catch { return ''; }
+        }
+        return '';
+    }
     if (!ref.startsWith('llimg://')) return ref;
     const id = ref.slice(8);
     if (urlCache.has(id)) return urlCache.get(id);

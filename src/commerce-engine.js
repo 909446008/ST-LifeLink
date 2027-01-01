@@ -2,7 +2,8 @@
  * ST-LifeLink · 淘宝与闲鱼核心交易引擎（商品流 / 原子下单 / 取件入包 / 砍价聊天 / AI 判决+代码原子退换货 / 闲鱼挂售回血）
  */
 
-import { parseJsonLoose, uid, formatMoney, normalizeName, getActiveChatId } from './utils.js';
+import { parseJsonLoose, uid, normalizeName, getActiveChatId } from './utils.js';
+import { formatWorldMoney } from './world-profile-session.js';
 import { getChatState, saveChatState, adjustWallet, upsertBackpackItem, appendChatMessage, upsertContact, recordPendingStoryEvent } from './storage.js';
 import { runLifeLinkAi } from './ai-router.js';
 import { renderPromptMessages } from './prompts.js';
@@ -87,12 +88,12 @@ export function placeShopOrder({ platform = 'taobao', item, addressId = '', deal
     if (sh.tbOrders.length > 60) sh.tbOrders = sh.tbOrders.slice(0, 60);
     if (paidBy) bumpAppBadge(platform === 'xianyu' ? 'xianyu' : 'taobao', 1, chatId);
     const evSummary = paidBy
-        ? `${paidBy}帮你代付了${platform === 'xianyu' ? '闲鱼' : '淘宝'}商品「${item.title}」（${formatMoney(pay, cur)}）`
+        ? `${paidBy}帮你代付了${platform === 'xianyu' ? '闲鱼' : '淘宝'}商品「${item.title}」`
         : (finalGiftName
-            ? `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}买了「${item.title}」寄给${finalGiftName}（实付 ${formatMoney(pay, cur)}）`
-            : `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}下单了「${item.title}」（实付 ${formatMoney(pay, cur)}）`);
+            ? `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}买了「${item.title}」寄给${finalGiftName}`
+            : `在${platform === 'xianyu' ? '闲鱼' : '淘宝'}下单了「${item.title}」`);
     recordPendingStoryEvent(evSummary, {
-        type: 'commerce', tier: 'core', mvuHint: paidBy ? '' : `余额减少 ${formatMoney(pay, cur)}`, chatId,
+        type: 'commerce', tier: 'core', mvuHint: '', chatId,
     });
     saveChatState();
     if (!chatId || chatId === getActiveChatId()) syncPromptInjectionToST();
@@ -137,7 +138,7 @@ export async function confirmOrderPickup(orderId) {
             const originChatId = getActiveChatId();
             generateWeChatReply(peer, {
                 kind: 'text',
-                text: `（系统触发：你刚拆开用户网购寄给你的快递礼物「${ord.title}」，价值 ${formatMoney(ord.price, st.wallet.currency || '¥')}，简介：${ord.desc || '无'}。请按你的性格主动发 1~2 条微信给用户反馈收礼心情）`,
+                text: `（系统触发：你刚拆开用户网购寄给你的快递礼物「${ord.title}」，简介：${ord.desc || '无'}。请按你的性格主动发 1~2 条微信给用户反馈收礼心情）`,
             }).then((reply) => {
                 const lines = (reply?.messages || []).filter((m) => m?.text).slice(0, 2);
                 if (!lines.length) lines.push({ text: `刚收到你寄的「${ord.title}」啦，谢谢你！` });
@@ -207,7 +208,7 @@ export async function applyAfterSale({ orderId, kind = 'return', reason = '' }) 
     const ord = sh.tbOrders.find((o) => o.id === orderId);
     if (!ord) throw new Error('订单不存在');
     const messages = renderPromptMessages('afterSale', {
-        item: ord.title, price: formatMoney(ord.price, cur),
+        item: ord.title, price: formatWorldMoney(ord.price, cur),
         kind: kind === 'exchange' ? '换货' : '退货退款',
         reason: reason || '不太合适，想申请售后',
         shop: ord.shop, context: buildWorldContextSnippet() || '日常生活',
@@ -237,8 +238,8 @@ export async function applyAfterSale({ orderId, kind = 'return', reason = '' }) 
         const r = adjustWallet(refund, `售后退款 · ${ord.title}`, { peer: ord.shop, source: ord.platform });
         if (r.ok) tryDirectWriteMvuBalance(r.balance);
         ord.afterSale = { kind, status: 'returned', reply, refund, at: Date.now() };
-        recordPendingStoryEvent(`「${ord.title}」退货成功，退款 ${formatMoney(refund, cur)} 已退回零钱`, {
-            type: 'commerce', tier: 'core', mvuHint: `余额增加 ${formatMoney(refund, cur)}；背包减少「${ord.title}」`,
+        recordPendingStoryEvent(`「${ord.title}」退货成功，退款已退回零钱`, {
+            type: 'commerce', tier: 'core', mvuHint: `背包减少「${ord.title}」`,
         });
     } else {
         const repName = String(p.replacement?.name || `${ord.title}（换新款）`).trim().slice(0, 40);
@@ -333,8 +334,8 @@ export function acceptXianyuOffer(listingId, buyerId, finalPrice = null) {
     l.status = 'sold'; l.soldPrice = pay; l.soldTo = b?.name || '闲鱼买家';
     const r = adjustWallet(pay, `闲鱼回血 · ${l.name}`, { peer: l.soldTo, source: 'xianyu' });
     if (r.ok) tryDirectWriteMvuBalance(r.balance);
-    recordPendingStoryEvent(`在闲鱼把「${l.name}」卖给了${l.soldTo}，回血 ${formatMoney(pay, cur)}`, {
-        type: 'commerce', tier: 'core', mvuHint: `余额增加 ${formatMoney(pay, cur)}；背包减少「${l.name}」`,
+    recordPendingStoryEvent(`在闲鱼把「${l.name}」卖给了${l.soldTo}`, {
+        type: 'commerce', tier: 'core', mvuHint: `背包减少「${l.name}」`,
     });
     saveChatState(); syncPromptInjectionToST();
     return { listing: l, pay };
@@ -355,7 +356,7 @@ export async function runProactiveCommerceEvent() {
     if (activeListing) {
         const added = await summonXianyuBuyers(activeListing.id);
         const first = added[0];
-        if (first) return { app: 'xianyu', subView: 'mine', title: `闲鱼 · ${first.name}`, body: `咨询「${activeListing.name}」，出价 ${formatMoney(first.offer, st.wallet.currency || '¥')}` };
+        if (first) return { app: 'xianyu', subView: 'mine', title: `闲鱼 · ${first.name}`, body: `咨询「${activeListing.name}」，出价 ${formatWorldMoney(first.offer, st.wallet.currency || '¥')}` };
     }
     return null;
 }

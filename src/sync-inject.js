@@ -9,6 +9,13 @@ import { getSTContext } from './utils.js';
 import { getSettings } from './settings.js';
 import { getChatState, saveChatState } from './storage.js';
 import { buildWorldProfileInjectionText } from './world-profile-session.js';
+import { buildSocialInjectionText } from './social-relations.js';
+import { foodPromptSnippet } from './food-engine.js';
+import { geoPromptSnippet } from './geo-engine.js';
+import { ridePromptSnippet } from './ride-engine.js';
+import { presencePromptSnippet } from './qq-presence.js';
+import { peerChatPromptSnippet } from './peer-chat.js';
+import { tempChatPromptSnippet } from './qq-members.js';
 
 const PROMPT_KEY = 'st_lifelink_sync';
 const injectionSnapshots = new Map(); // chatId -> { eventIds: string[], at: number, promptUpdated?: boolean }
@@ -61,6 +68,34 @@ export function buildStoryInjectionBlock(chatId = '') {
     let worldBlock = '';
     try { worldBlock = buildWorldProfileInjectionText(chatId); } catch { worldBlock = ''; }
     if (worldBlock) parts.push(worldBlock);
+    // L4 社交关系认知段（仅作者可见，只写非对称关系；无非对称关系时为空串）
+    let socialBlock = '';
+    try { socialBlock = buildSocialInjectionText(chatId); } catch { socialBlock = ''; }
+    if (socialBlock) parts.push(socialBlock);
+    // L7 外卖在途状态摘要（不含金额明细）
+    let foodBlock = '';
+    try { foodBlock = foodPromptSnippet(st); } catch { foodBlock = ''; }
+    if (foodBlock) parts.push(foodBlock);
+    // L6 用户当前位置（不含坐标）
+    let geoBlock = '';
+    try { geoBlock = geoPromptSnippet(st); } catch { geoBlock = ''; }
+    if (geoBlock) parts.push(geoBlock);
+    // L8 进行中行程状态（不含金额明细）
+    let rideBlock = '';
+    try { rideBlock = ridePromptSnippet(st); } catch { rideBlock = ''; }
+    if (rideBlock) parts.push(rideBlock);
+    // P5-L11 QQ 在线状态（仅作者可见，隐身对用户不可见）
+    let presenceBlock = '';
+    try { presenceBlock = presencePromptSnippet(st); } catch { presenceBlock = ''; }
+    if (presenceBlock) parts.push(presenceBlock);
+    // P5-L11 角色私下往来（仅作者可见，用户不知情）
+    let peerBlock = '';
+    try { peerBlock = peerChatPromptSnippet(st); } catch { peerBlock = ''; }
+    if (peerBlock) parts.push(peerBlock);
+    // P5-L12 群临时会话（仅用户可见、其他角色不知情，不进全文）
+    let tempBlock = '';
+    try { tempBlock = tempChatPromptSnippet(st); } catch { tempBlock = ''; }
+    if (tempBlock) parts.push(tempBlock);
     return parts.join('\n');
 }
 

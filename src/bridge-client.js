@@ -55,6 +55,13 @@ export function resolveAvatarSrc(ref, onReady) {
     return /^idb:\/\//.test(ref) ? '' : ref;
 }
 
+/** 只读列举 BubbleSkin 图库条目（只传 ref，不复制 blob）；单装返回空数组 */
+export async function listBridgeGalleryItems() {
+    const b = getBubbleBridge();
+    if (!b || typeof b.listGalleryItems !== 'function') return [];
+    try { return await b.listGalleryItems() || []; } catch { return []; }
+}
+
 export function getBridgeBubbleTokens(name, opts = {}) {
     const b = getBubbleBridge();
     if (!b || typeof b.resolveBubbleStyleTokens !== 'function') return null;

@@ -2,7 +2,8 @@
  * ST-LifeLink · iPadOS 专属舞台（侧栏主屏 / 自动方向分屏 / 比例记忆 / 单应用上下分段）
  */
 
-import { escapeHtml, formatMoney } from './utils.js';
+import { escapeHtml } from './utils.js';
+import { formatWorldMoney } from './world-profile-session.js';
 import { buildQuestWidgetHtml, bindQuestWidgetEvents } from './ui-quest-widget.js';
 import { observeSizeClass } from './ui-size-class.js';
 
@@ -82,7 +83,7 @@ export function renderTabletHome(stage, dock, { st, apps, dockIds, unread, appIc
                     <div class="ll-wid-date">${escapeHtml(st.worldTime.date)} ${escapeHtml(st.worldTime.weekday || '')}</div>
                     <div class="ll-wid-clock">${escapeHtml(st.worldTime.time || '09:30')}</div>
                     <div class="ll-wid-row">
-                        <span>零钱 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span>
+                        <span>零钱 ${st.wallet.initialized ? escapeHtml(formatWorldMoney(st.wallet.balance, st.wallet.currency)) : '未推演'}</span>
                         <span>待办 ${st.notes.filter((n) => !n.done).length}</span>
                     </div>
                 </div>

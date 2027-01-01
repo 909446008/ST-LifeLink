@@ -171,3 +171,71 @@ export function worldTimeSourceLabel(wt) {
     if (src === 'manual') return '手动设定';
     return '剧情时间';
 }
+
+/* ---------------- D33 分钟级纯函数与声明式时间轴助手（L6 起，L7 外卖 / L8 打车共用） ---------------- */
+
+function parseWt(wt) {
+    const date = String(wt?.date || '').trim();
+    const m = String(wt?.time || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(date) || !m) return null;
+    return { date, h: Number(m[1]), min: Number(m[2]) };
+}
+
+function dayNumberOf(dateStr) {
+    const m = String(dateStr).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    return m ? Math.floor(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() / 86400000) : 0;
+}
+
+/**
+ * 纯函数：剧情时间加 n 分钟，返回新 { date, time }（跨日正确），不修改入参。
+ * 入参非法或时间不完整返回 null。
+ */
+export function addWorldMinutes(wt, n) {
+    const t = parseWt(wt);
+    if (!t) return null;
+    let total = t.h * 60 + t.min + (Number(n) || 0);
+    const dayShift = Math.floor(total / 1440);
+    total = ((total % 1440) + 1440) % 1440;
+    return {
+        date: dayShift ? shiftDate(t.date, dayShift) : t.date,
+        time: `${pad(Math.floor(total / 60))}:${pad(total % 60)}`,
+    };
+}
+
+/** 纯函数：两个剧情时间相差的分钟数（a - b，晚为正）；任一非法返回 0 */
+export function diffWorldMinutes(a, b) {
+    const ta = parseWt(a);
+    const tb = parseWt(b);
+    if (!ta || !tb) return 0;
+    return (dayNumberOf(ta.date) - dayNumberOf(tb.date)) * 1440 + (ta.h * 60 + ta.min) - (tb.h * 60 + tb.min);
+}
+
+/**
+ * 声明式时间轴阶段推导（D33：阶段由剧情时间差推导，刷新 / 重开按差值补推，禁裸 setTimeout）。
+ * steps 为每步自身耗时（分钟）：[{ id, label, minutes }]。
+ * 返回 { idx, step, next, elapsedMin, etaMin, totalMin, finished }：
+ * - idx：已完成步数（-1 = 一步都没完成，处于起始态）；由当前剧情时间与 startedWt 的差值直接推导
+ * - step / next：最近完成的步 / 下一个待发生的步
+ * - 剧情时钟只在正楼扫描 / MVU / 手动推进时变化，阶段自动停在原地——界面据此提示「随剧情时间推进」
+ */
+export function deriveTimelineStage(startWt, nowWt, steps = []) {
+    const elapsed = diffWorldMinutes(nowWt, startWt);
+    const totalMin = steps.reduce((a, s) => a + (Number(s.minutes) || 0), 0);
+    let acc = 0;
+    let idx = -1;
+    for (let i = 0; i < steps.length; i++) {
+        acc += Number(steps[i].minutes) || 0;
+        if (elapsed >= acc) idx = i;
+        else break;
+    }
+    const etaMin = Math.max(0, totalMin - Math.max(0, elapsed));
+    return {
+        idx,
+        step: idx >= 0 ? (steps[idx] || null) : null,
+        next: steps[idx + 1] || null,
+        elapsedMin: elapsed,
+        etaMin,
+        totalMin,
+        finished: idx >= steps.length - 1 && steps.length > 0,
+    };
+}

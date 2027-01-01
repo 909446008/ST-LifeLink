@@ -8,7 +8,7 @@
 
 import { getSTContext, getActiveChatId, normalizeName, parseJsonLoose, uid, deepClone } from './utils.js';
 import { getSettings } from './settings.js';
-import { getChatState, saveChatState } from './storage.js';
+import { getChatState, saveChatState, isManualLocked } from './storage.js';
 import {
     hashText, getMessageText, isUserMessage, getMsgId, getSwipeId, deriveTurns, deriveWaitingTurn,
     ensureLedgerShape, bootstrapLedger, verifyLedgerAgainstChat, nextPendingTurns, registerLedgerEntry,
@@ -33,6 +33,7 @@ import { renderPromptMessages } from './prompts.js';
 import { pushCharacterInfoToBubbleSkin } from './bridge-client.js';
 import { syncFromMvuToLifeLink } from './mvu-sync.js';
 import { parseWorldTimeText, applyWorldTimePatch } from './world-clock.js';
+import { isContactFrozen } from './social-relations.js';
 
 const runtimes = new Map();
 const listeners = new Set();
@@ -48,7 +49,7 @@ function getRuntime(chatId) {
         rt = {
             running: false, paused: false, failed: null, decision: null, pendingConfirm: null,
             forcedRequests: [], pumpWaiters: [], dirty: false, pumpTimer: null, lastResult: null,
-            consecutiveFailures: 0, forceRun: false, forceRetry: false, reverting: false, dirtyTimer: null,
+            consecutiveFailures: 0, forceRun: false, forceRetry: false, autoRetried: false, reverting: false, dirtyTimer: null,
         };
         runtimes.set(chatId, rt);
     }
@@ -460,10 +461,29 @@ function recordFailure(chatId, rt, turn, err, { forcedRetry = false } = {}) {
     rt.failed = { floorKey: String(turn.idx), idx: turn.idx, textHash: turn.textHash, error: msg, at: Date.now() };
     rt.consecutiveFailures = (Number(rt.consecutiveFailures) || 0) + 1;
     const isTimeout = err?.code === 'SYNC_TIMEOUT';
-    // 失败不重试风暴：普通单次失败只记 failed（等新楼或手动重试）；超时或连续失败（或强制重试仍失败）进三选
-    if (isTimeout || forcedRetry || rt.consecutiveFailures >= 2) {
+    // 自动降级：超时或连续失败先自动重试一次；再失败不弹窗，按当前状态继续并记入诊断
+    const needFallback = isTimeout || rt.consecutiveFailures >= 2;
+    if (needFallback && !rt.autoRetried && !forcedRetry) {
+        rt.autoRetried = true;
+        rt.forceRetry = true;
+        // 主循环看到 forceRetry 会直接重试同一楼，无需另起调度
+        saveChatState(chatId);
+        emit(chatId);
+        return;
+    } else if (needFallback) {
+        rt.autoRetried = false;
         rt.forceRetry = false;
-        rt.decision = { kind: isTimeout ? 'timeout' : 'failure', floorKey: String(turn.idx), idx: turn.idx, error: msg, at: Date.now() };
+        rt.failed = null;
+        rt.consecutiveFailures = 0;
+        st.syncMeta = { ...(st.syncMeta || {}), lastError: msg + '（已自动重试，按当前状态继续）' };
+        // 跳过该楼：登记为已处理（无变更），否则闸门会认为它仍待扫而一直阻塞派生动作
+        try { registerLedgerEntry(st, turn, { changes: [], applied: 0, skipped: true }); } catch { /* ignore */ }
+        st.syncMeta = { ...(st.syncMeta || {}), lastSyncedIdx: Math.max(Number(st.syncMeta?.lastSyncedIdx) || -1, Number(turn.idx) || -1) };
+        try { markPendingActionsStale(chatId, Number(st.rev) || 0, isTimeout ? '剧情同步超时，回复基于同步前的状态生成' : '剧情同步失败，回复基于同步前的状态生成'); } catch { /* ignore */ }
+        saveChatState(chatId);
+        emit(chatId);
+        scheduleActionWorker(chatId);
+        return;
     }
     saveChatState(chatId);
     emit(chatId);
@@ -550,7 +570,11 @@ export async function pumpQueue(chatId = '') {
                 } catch { /* ignore */ }
             }
             if (res?.dropped) continue;
-            if (res?.failed) break;
+            if (res?.failed) {
+                // 自动重试同一楼：保留 forceRetry 让下一轮跳过失败楼过滤；第二次失败由 recordFailure 的 autoRetried 分支静默降级
+                if (rt.forceRetry && !rt.decision) continue;
+                break;
+            }
             rt.lastResult = res;
             rt.consecutiveFailures = 0;
             rt.forceRetry = false;
@@ -785,7 +809,9 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
                 label: `正文出现新币种「${curCode}」，当前钱包币种为 ${st.wallet?.currency || '¥'}`,
             });
         }
-        if (delta) {
+        if (delta && isManualLocked(st, 'wallet.balance')) {
+            drafts.push({ floorKey, idx, type: 'wallet', field: 'wallet.balance', current: Number(st.wallet.balance) || 0, proposed: Math.round(((Number(st.wallet.balance) || 0) + delta) * 100) / 100, label: '钱包刚被手动修改，正文的 ' + delta + ' 未自动入账' });
+        } else if (delta) {
             const wd = makeWalletDraft({ st, delta, proposedCurrency: '', floorKey, idx });
             if (wd.length > 0) drafts.push(...wd);
             else {
@@ -822,6 +848,10 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
             const curStatus = exist.status;
             const snapC = snap.contacts[norm];
             let blockedContact = false;
+            const frozenContact = isContactFrozen(exist);
+            if (frozenContact && nextStatus !== curStatus) {
+                drafts.push(makeContactDraft({ floorKey, idx, name: c.name, norm, field: 'status', current: curStatus, proposed: nextStatus, label: `${c.name} 已被${exist.social?.mine?.deleted ? '删除' : '拉黑'}，正文提到的状态变动进对账，不直接写入（好感跟随正文）` }));
+            }
             const manualBlocked = curStatus === 'blocked' || Boolean(exist.social?.mine?.blocked);
             if (c.action && nextStatus !== curStatus) {
                 if (manualBlocked) {
@@ -832,7 +862,7 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
                     blockedContact = true;
                 }
             }
-            if (!blockedContact && nextStatus !== curStatus) {
+            if (!frozenContact && !blockedContact && nextStatus !== curStatus) {
                 exist.status = nextStatus;
                 exist.updatedAt = Date.now();
                 push({ path: contactPath(norm, 'status'), op: 'set', id: norm, before: curStatus, after: nextStatus, cat: 'contact', label: `联系人 ${c.name} 状态 ${curStatus}→${nextStatus}` });
@@ -851,7 +881,11 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
                     applied++;
                 }
             }
-            if (deltaAff && !blockedContact) {
+            if (deltaAff && isManualLocked(st, 'contact:' + norm + ':affection')) {
+                drafts.push(makeContactDraft({ floorKey, idx, name: c.name, norm, field: 'affection', current: Number(exist.affection ?? 50), proposed: Math.max(0, Math.min(100, (Number(exist.affection ?? 50)) + deltaAff)), label: c.name + ' 的好感刚被手动修改，正文的 ' + deltaAff + ' 未自动应用' }));
+            } else if (deltaAff && snapC && Number(snapC.affection) !== Number(exist.affection ?? 50)) {
+                drafts.push(makeContactDraft({ floorKey, idx, name: c.name, norm, field: 'affection', current: Number(exist.affection ?? 50), proposed: Math.max(0, Math.min(100, (Number(exist.affection ?? 50)) + deltaAff)), label: `${c.name} 的好感在扫描期间被手动修改，未覆盖` }));
+            } else if (deltaAff) {
                 const beforeAff = Number(exist.affection ?? 50);
                 const afterAff = Math.max(0, Math.min(100, beforeAff + deltaAff));
                 if (afterAff !== beforeAff) {
@@ -887,6 +921,9 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
             st.contacts.push(peer);
             push({ path: 'contacts', op: 'push', id: peerNorm, before: null, after: deepClone(peer), cat: 'contact', label: `新增联系人 ${peer.name}` });
             applied++;
+        } else if (isContactFrozen(peer)) {
+            drafts.push(makeContactDraft({ floorKey, idx, name: peer.name, norm: peerNorm, field: 'status', current: peer.status, proposed: '消息送达', label: `${peer.name} 已被${peer.social?.mine?.deleted ? '删除' : '拉黑'}，忽略正文中的消息与状态恢复` }));
+            continue;
         } else if (peer.status !== 'friend' && peer.status !== 'blocked') {
             const beforeSt = peer.status;
             peer.status = 'friend';

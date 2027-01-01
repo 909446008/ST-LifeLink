@@ -268,7 +268,7 @@ export function renderSettingsApp(root, { rerender, notify, onShellModeChanged }
     }
 
     if (activeSettingsTab === 'world') {
-        renderWorldSettingsPane(body, { notify, localRerender });
+        renderWorldSettingsPane(body, { notify, localRerender, rerender });
         return;
     }
 

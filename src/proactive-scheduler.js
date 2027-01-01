@@ -9,6 +9,7 @@ import { getChatState } from './storage.js';
 import { getActiveChatId } from './utils.js';
 import { runProactiveAppAction } from './life-engine.js';
 import { enqueuePendingAction, registerActionHandler, isGateOpen } from './sync-gate.js';
+import { isContactFrozen } from './social-relations.js';
 
 const APP_KEYS = ['wechat', 'quest', 'moments', 'community', 'commerce'];
 const lastRunAt = {};
@@ -78,8 +79,22 @@ function collectMessageIds() {
 
 async function executeAppPush(appKey) {
     if (running) return null;
-    // 派生动作走闸门：等本会话扫描队列排空且无未确认重 roll 后才出队；结果由 handler 应用并通知
+    // D32：被拉黑 / 删除的联系人不再产生主动消息
     const st = getChatState();
+    const blockedPeers = new Set(
+        (st.contacts || []).filter((c) => c && (c.social?.mine?.blocked || c.social?.mine?.deleted)).map((c) => c.norm),
+    );
+    // 委托派发不涉及联系人，不受限；微信主动私聊检查目标联系人是否被冻结
+    if (appKey === 'wechat') {
+        const frozenPeers = new Set(
+            (st.contacts || []).filter((c) => c && isContactFrozen(c)).map((c) => c.norm),
+        );
+        if (frozenPeers.size > 0) {
+            const candidates = (st.contacts || []).filter((c) => c && c.status === 'friend' && !blockedPeers.has(c.norm) && !frozenPeers.has(c.norm));
+            if (candidates.length === 0) return null; // 所有好友都被冻结，跳过
+        }
+    }
+    // 派生动作走闸门：等本会话扫描队列排空且无未确认重 roll 后才出队；结果由 handler 应用并通知
     const busy = (st.pendingActions || []).some((a) => a && a.type === 'proactive' && (a.status === 'queued' || a.status === 'running'));
     if (busy) return null;
     // 主动类：用户没在等，扫描进行中直接跳过本次，等下一次定时器；不占队列

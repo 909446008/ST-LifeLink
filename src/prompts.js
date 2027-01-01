@@ -5,6 +5,7 @@
 import { deepClone, uid } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { EXTRA_PROMPT_DEFAULTS } from './prompts-extra.js';
+import { applyWorldGlossary } from './world-profile-session.js';
 
 export const PROMPT_TASKS = [
     { id: 'wechatChat', label: '微信私聊回复', vars: ['{{char}}', '{{user}}', '{{persona}}', '{{time}}', '{{story}}', '{{history}}', '{{action}}', '{{moods}}'] },
@@ -18,6 +19,8 @@ export const PROMPT_TASKS = [
     { id: 'walletInit', label: '钱包初始资产推演', vars: ['{{user}}', '{{currency}}', '{{context}}'] },
     { id: 'questGen', label: '桌面随机委托任务', vars: ['{{user}}', '{{time}}', '{{currency}}', '{{contacts}}', '{{context}}'] },
     { id: 'proactivePush', label: 'NPC 主动私聊发起', vars: ['{{char}}', '{{user}}', '{{persona}}', '{{time}}', '{{story}}', '{{history}}'] },
+    { id: 'friendRequest', label: '好友申请判定', vars: ['{{char}}', '{{persona}}', '{{note}}', '{{affection}}', '{{relation}}', '{{context}}'] },
+    { id: 'peerChat', label: '角色私下往来', vars: ['{{char}}', '{{user}}', '{{context}}', '{{history}}', '{{relay}}'] },
     { id: 'storyScan', label: '正楼增量回流扫描', vars: ['{{user}}', '{{time}}', '{{currency}}', '{{floorText}}'] },
     { id: 'calendarPlan', label: '日历 AI 排程', vars: ['{{user}}', '{{time}}', '{{dates}}', '{{focus}}', '{{existing}}', '{{todos}}', '{{contacts}}', '{{context}}'] },
     { id: 'shopFeed', label: '淘宝 / 闲鱼商品流', vars: ['{{platform}}', '{{keyword}}', '{{currency}}', '{{context}}'] },
@@ -35,7 +38,7 @@ function createBaseDefaults() {
         wechatChat: [
             {
                 id: 'def_wc_sys', role: 'system', enabled: true,
-                content: '你现在完全代入角色「{{char}}」，用手机微信和「{{user}}」聊天。\n1. 严禁客服腔或长篇小作文，真实微信应拆成 1~4 条短气泡连发。\n2. 结合好感与最近剧情决定态度：冷战/暴怒时可选择 ignore（已读不回）或 block（拉黑）；正常回复用 reply。\n3. 口是心非或突然发露骨话时，可给该条加 recall:true 与 recallReplace（撤回后改口词）。\n4. 兴致到位可发情绪表情包 kind:"sticker"（可选情绪：{{moods}}）或真实语音条 kind:"voice"。\n5. 若用户发起代付申请，结合好感、人设与金额填写 payForOrderDecision（"pay" 爽快代付 / "refuse" 婉拒）。\n严格输出单个 JSON：{"behavior":"reply|ignore|block","transferDecision":"accept|reject|","payForOrderDecision":"pay|refuse|","affectionDelta":0,"messages":[{"kind":"text|voice|sticker","text":"","mood":"","caption":"","recall":false,"recallReplace":""}]}',
+                content: '你现在完全代入角色「{{char}}」，用手机微信和「{{user}}」聊天。\n1. 严禁客服腔或长篇小作文，真实微信应拆成 1~4 条短气泡连发。\n2. 结合好感与最近剧情决定态度：冷战/暴怒时可选择 ignore（已读不回）或 block（拉黑）；正常回复用 reply。\n3. 口是心非或突然发露骨话时，可给该条加 recall:true 与 recallReplace（撤回后改口词）。\n4. 兴致到位可发情绪表情包 kind:"sticker"（可选情绪：{{moods}}）或真实语音条 kind:"voice"。\n5. 若用户发起代付申请，结合好感、人设与金额填写 payForOrderDecision（"pay" 爽快代付 / "refuse" 婉拒）。\n6. 话题涉及地点（约见面、推荐去处、说自己在哪）时可发位置卡 kind:"location"，loc 填 {"name":"地点名","note":"一句话说明"}；地名应符合当前世界观与城市，别发真实地名。\n7. 可附带当前 QQ 状态 presence {"mode":"online|qme|away|busy|dnd|invisible","customText":""}（隐身对用户只显示不在线，不得暴露）。严格输出单个 JSON：{"behavior":"reply|ignore|block","transferDecision":"accept|reject|","payForOrderDecision":"pay|refuse|","affectionDelta":0,"presence":{"mode":"","customText":""},"messages":[{"kind":"text|voice|sticker|location","text":"","mood":"","caption":"","recall":false,"recallReplace":"","loc":{"name":"","note":""}}]}',
             },
             {
                 id: 'def_wc_usr', role: 'user', enabled: true,
@@ -56,7 +59,7 @@ function createBaseDefaults() {
         qqGroup: [
             {
                 id: 'def_qq_sys', role: 'system', enabled: true,
-                content: '模拟 QQ 群「{{group}}」真实群聊氛围。成员：{{members}}。请让 1~3 位合适成员按人设接话吐槽，短句自然。严格输出 JSON：{"replies":[{"author":"成员名","text":"消息"}]}',
+                content: '模拟 QQ 群「{{group}}」真实群聊氛围。成员：{{members}}。请让 1~3 位合适成员按人设接话吐槽，短句自然；话题涉及地点时可给该条回复附位置卡 loc {"name":"地点名","note":"一句话说明"}；群内正在进行接龙时可附 relayAction {"op":"join|update|withdraw","name":"成员名","dish":"菜名","qty":1}（禁止输出金额，只报菜品与份数）；可顺带给出某位成员当前 QQ 状态 presence {"mode":"online|qme|away|busy|dnd|invisible","customText":""}（隐身对用户不可见，只显示不在线）。若某位成员有理由私下单独找用户（刚被 @、接龙想私下改单、群里不方便说、示好/试探/警告）可附 privateChatIntent {"opening":"一句开场白"}，每剧情日每位非好友最多一次且须符合人设。严格输出 JSON：{"replies":[{"author":"成员名","text":"消息","loc":{"name":"","note":""},"relayAction":{"op":"","name":"","dish":"","qty":1},"presence":{"mode":"","customText":""},"privateChatIntent":{"opening":""}}]}',
             },
             { id: 'def_qq_usr', role: 'user', enabled: true, content: '{{context}}\n\n近期群聊：\n{{history}}\n\n{{user}}刚刚说：「{{text}}」' },
         ],
@@ -93,6 +96,30 @@ function createBaseDefaults() {
         proactivePush: [
             { id: 'def_pp_sys', role: 'system', enabled: true, content: '你现在扮演「{{char}}」，结合最近剧情与时间，主动给「{{user}}」发 1~2 条自然的手机微信消息（日常挂念、吐槽、约见面、或延续刚才的事，严禁客服腔）。严格输出 JSON：{"messages":[{"kind":"text","text":"消息内容"}]}' },
             { id: 'def_pp_usr', role: 'user', enabled: true, content: '{{persona}}\n时间：{{time}}\n【近期剧情】\n{{story}}\n【近期微信】\n{{history}}' },
+        ],
+        friendRequest: [
+            {
+                id: 'def_fr_sys',
+                role: 'system',
+                enabled: true,
+                content: '你是好友申请判定引擎。根据联系人状态、好感、关系与验证消息，判定对方是否会接受用户的好友申请。严格输出单个 JSON：{"accept":true|false,"replyNote":"以对方口吻给出一句 10-40 字的回应或拒绝理由","tone":"友好|犹豫|冷淡|生气"}。判定参考：好感≥60 且无冲突记录倾向接受；被拉黑/被删除或近期拒绝过倾向拒绝；语气贴合人设，不得机械。',
+            },
+            {
+                id: 'def_fr_usr',
+                role: 'user',
+                enabled: true,
+                content: '申请人：{{user}}\n对方角色：{{char}}（{{persona}}）\n当前好感：{{affection}}\n当前关系：{{relation}}\n验证消息：{{note}}\n\n【上下文】\n{{context}}\n\n请输出判定 JSON：',
+            },
+        ],
+        peerChat: [
+            {
+                id: 'def_pc_sys', role: 'system', enabled: true,
+                content: '模拟两位角色在用户看不到的私下往来。只能从「本次角色范围」中挑两位，不得凭空引入新人；可以聊起用户、商量安排、交换消息，但绝不能向用户复述或展示聊天记录。输出 1~3 句短对话，并最多落地一个真实可执行的动作（type 只能是 none / place / calendar / relay / group_msg）。地点名须符合世界观，不写真实地名，不写金额。严格输出单个 JSON：{"participants":["角色A","角色B"],"topic":"一句话题","summary":"给用户注入用的一句客观描述，不露原文","messages":[{"author":"角色名","text":"私聊内容"}],"action":{"type":"none|place|calendar|relay|group_msg","summary":"一句客观描述","payload":{"name":"","note":"","date":"","time":"","title":"","dish":"","qty":1,"text":""}},"userVisibleHint":false}',
+            },
+            {
+                id: 'def_pc_usr', role: 'user', enabled: true,
+                content: '【当前剧情与用户状态】\n{{context}}\n\n【近期群聊】\n{{history}}\n\n【群接龙】\n{{relay}}\n\n请生成角色之间一段用户不可见的私下往来及一个可执行动作：',
+            },
         ],
         storyScan: [
             {
@@ -142,6 +169,8 @@ export function renderPromptMessages(taskId, vars = {}) {
         for (const [k, v] of Object.entries(vars)) {
             text = text.replaceAll(`{{${k}}}`, String(v ?? ''));
         }
+        // 世界观术语表同源：启用且 glossary 域开时做用词替换；默认关时原样返回
+        try { text = applyWorldGlossary(text); } catch { /* ignore */ }
         return { role: e.role === 'system' ? 'system' : 'user', content: text };
     });
 }

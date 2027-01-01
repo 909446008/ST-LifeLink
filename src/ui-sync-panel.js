@@ -195,22 +195,9 @@ function renderConfirm(state) {
     els.confirm.classList.add('is-open');
 }
 
-function renderDecision(state) {
-    if (!els.decision) return;
-    const d = state && state.decision;
-    if (!d) { els.decision.classList.remove('is-open'); els.decision.innerHTML = ''; return; }
-    const isTimeout = d.kind === 'timeout';
-    els.decision.innerHTML = `
-        <h4>${isTimeout ? '正文同步超时' : '正文同步连续失败'}</h4>
-        <div class="ll-sync-muted">${escapeHtml(d.error || '')}</div>
-        <div class="ll-sync-muted">${isTimeout ? '扫描等了太久没有返回' : '重试后仍然失败'}，派生动作（微信回复、日程等）先挂起。可以按当前状态继续，或再试一次扫描。</div>
-        <div class="ll-sync-btns">
-            <button type="button" class="ll-sync-btn is-pri" data-sync-act="decision-continue">按当前状态继续</button>
-            <button type="button" class="ll-sync-btn" data-sync-act="decision-retry">重试扫描</button>
-            <button type="button" class="ll-sync-btn" data-sync-act="decision-cancel">取消</button>
-        </div>
-    `;
-    els.decision.classList.add('is-open');
+function renderDecision() {
+    // 超时 / 失败已改为自动重试 + 静默降级，不再弹三选；保留空函数避免调用方报错
+    if (els.decision) { els.decision.classList.remove('is-open'); els.decision.innerHTML = ''; }
 }
 export function renderSyncPanel(state) {
     if (!state) return;
@@ -243,9 +230,6 @@ async function handleAction(act, id, target) {
         if (act === 'resume') { resumeSync(chatId); return; }
         if (act === 'sync-revert') { resolveFloorChange('revert', { chatId }); return; }
         if (act === 'sync-keep') { resolveFloorChange('keep', { chatId }); return; }
-        if (act === 'decision-continue') { resolveScanDecision('continue', { chatId }); return; }
-        if (act === 'decision-retry') { resolveScanDecision('retry', { chatId }); return; }
-        if (act === 'decision-cancel') { resolveScanDecision('cancel', { chatId }); return; }
         if (act === 'anomaly-accept') { resolveSyncAnomaly(id, 'accepted', chatId); return; }
         if (act === 'anomaly-ignore') { resolveSyncAnomaly(id, 'ignored', chatId); return; }
         if (act === 'anomaly-open') {

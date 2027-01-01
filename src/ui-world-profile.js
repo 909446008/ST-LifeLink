@@ -211,7 +211,7 @@ const WP_STYLE = `.ll-wp-root {
   display: inline-flex; align-items: center; justify-content: center; text-align: center; max-width: 100%;
 }
 .ll-wp-btn.is-small { padding: 0 10px; min-height: 30px; font-size: 12px; }
-.ll-wp-btn.is-primary { background: var(--ll-wp-accent); border-color: var(--ll-wp-accent); color: #fff; font-weight: 500; }
+.ll-wp-btn.is-primary { background: var(--ll-wp-accent); border-color: var(--ll-wp-accent); color: var(--ll-acc-contrast, #fff); font-weight: 500; }
 .ll-wp-btn.is-danger { color: #b91c1c; border-color: color-mix(in srgb, #b91c1c 30%, transparent); }
 .ll-wp-btn:disabled { opacity: .45; cursor: not-allowed; }
 .ll-wp-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--ll-wp-fg) 22%, transparent); }
@@ -584,6 +584,7 @@ function buildReportHtml(profile, report, state, opts) {
         <div class="ll-wp-footer-note">已选 ${state.selected.size} 项 · 未选维度保持默认 · 应用后可继续在画像编辑器修改</div>
         <div class="ll-wp-footer-acts">
             <button type="button" class="ll-wp-btn" data-wp-action="cancel">取消</button>
+            <button type="button" class="ll-wp-btn" data-wp-action="preview" data-wp-preview ${state.selected.size ? '' : 'disabled'}>试穿 30 秒</button>
             <button type="button" class="ll-wp-btn is-primary" data-wp-action="apply" data-wp-apply ${state.selected.size ? '' : 'disabled'}>应用选中（${state.selected.size}）</button>
         </div>
     </div>`;
@@ -636,6 +637,12 @@ function createReportView(container, opts = {}) {
                 const domains = WORLD_PROFILE_DOMAINS.filter((d) => state.selected.has(d));
                 const picks = [...state.picks.entries()].map(([field, source]) => ({ field, source }));
                 if (typeof opts.onApply === 'function') opts.onApply(domains, { picks });
+                return;
+            }
+            if (action === 'preview') {
+                const domains = WORLD_PROFILE_DOMAINS.filter((d) => state.selected.has(d));
+                const picks = [...state.picks.entries()].map(([field, source]) => ({ field, source }));
+                if (typeof opts.onPreview === 'function') opts.onPreview(domains, { picks });
                 return;
             }
             if (action === 'pick-conflict') {

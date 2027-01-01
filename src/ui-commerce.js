@@ -2,16 +2,19 @@
  * ST-LifeLink · 淘宝 & 闲鱼 UI（多收货地址 / 剧情物流取件码 / 商家买家聊天砍价 / AI 退换货闭环 / 背包挂闲鱼回血）
  */
 
-import { escapeHtml, formatMoney, bindSoftConfirm } from './utils.js';
+import { escapeHtml, bindSoftConfirm } from './utils.js';
+import { formatWorldMoney } from './world-profile-session.js';
 import { getChatState, saveChatState, registerSessionResetHook } from './storage.js';
 import { openFormDialog } from './ui-dialog.js';
 import { getShopState, getDefaultAddress, upsertAddress, removeAddress, LOGISTICS_STEPS } from './commerce-store.js';
 import {
-    refreshShopFeed, placeShopOrder, stepOrderLogistics, confirmOrderPickup,
-    sendCommerceChat, applyAfterSale, listItemToXianyu, summonXianyuBuyers, acceptXianyuOffer,
+    placeShopOrder, stepOrderLogistics, confirmOrderPickup,
+    listItemToXianyu, acceptXianyuOffer,
 } from './commerce-engine.js';
+import { enqueueShopFeed, enqueueCommerceChat, enqueueAfterSale, enqueueSummonXianyuBuyers } from './gate-wiring.js';
 import { clearAppBadge } from './badges.js';
 import { openShareToWeChatDialog } from './share-to-wechat.js';
+import { attachUniversalUpload, attachmentSummary } from './attachment-bridge.js';
 
 let tbTab = 'shop'; // shop | orders | addr
 let xyTab = 'market'; // market | mine | bought
@@ -43,10 +46,10 @@ function renderCommerceChatPane(root, ctx, { rerender, notify }) {
                     <button type="button" class="ll-btn-xs" id="ll-cc-back">‹ 返回</button>
                     <div class="ll-chat-title">
                         <b>${escapeHtml(ctx.title)}</b>
-                        <span class="ll-chat-sub">${escapeHtml(ctx.item)} · ${escapeHtml(formatMoney(ctx.price, cur))}</span>
+                        <span class="ll-chat-sub">${escapeHtml(ctx.item)} · ${escapeHtml(formatWorldMoney(ctx.price, cur))}</span>
                     </div>
                 </div>
-                ${lastDeal > 0 && ctx.onDeal ? `<button type="button" class="ll-btn-xs ll-btn-pri" id="ll-cc-deal">按 ${escapeHtml(formatMoney(lastDeal, cur))} 成交</button>` : ''}
+                ${lastDeal > 0 && ctx.onDeal ? `<button type="button" class="ll-btn-xs ll-btn-pri" id="ll-cc-deal">按 ${escapeHtml(formatWorldMoney(lastDeal, cur))} 成交</button>` : ''}
             </div>
             <div class="ll-chat-feed" id="ll-cc-feed"></div>
             <div class="ll-chat-composer">
@@ -64,7 +67,7 @@ function renderCommerceChatPane(root, ctx, { rerender, notify }) {
     msgs.forEach((m) => {
         const row = document.createElement('div');
         row.className = `ll-msg-row ${m.sender === 'user' ? 'is-me' : 'is-peer'}`;
-        row.innerHTML = `<div class="ll-msg-bbl">${escapeHtml(m.text)}${m.deal > 0 ? `<div class="ll-deal-tag">约定价 ${escapeHtml(formatMoney(m.deal, cur))}</div>` : ''}</div>`;
+        row.innerHTML = `<div class="ll-msg-bbl">${escapeHtml(m.text)}${m.deal > 0 ? `<div class="ll-deal-tag">约定价 ${escapeHtml(formatWorldMoney(m.deal, cur))}</div>` : ''}</div>`;
         feed.appendChild(row);
     });
     feed.scrollTop = feed.scrollHeight;
@@ -76,7 +79,7 @@ function renderCommerceChatPane(root, ctx, { rerender, notify }) {
         if (!txt) return;
         inp.value = ''; sendBtn.disabled = true; sendBtn.textContent = '…';
         try {
-            const r = await sendCommerceChat({
+            const r = await enqueueCommerceChat({
                 chatKey: ctx.chatKey, role: ctx.role, itemTitle: ctx.item,
                 price: ctx.price, floorPrice: ctx.floorPrice, text: txt,
             });
@@ -90,6 +93,13 @@ function renderCommerceChatPane(root, ctx, { rerender, notify }) {
     };
     sendBtn.onclick = send;
     inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } };
+    attachUniversalUpload(inp, async (att) => {
+        const summary = attachmentSummary(att);
+        msgs.push({ sender: 'user', text: summary, time: getChatState().worldTime.time });
+        saveChatState(); rerender();
+        try { await enqueueCommerceChat({ chatKey: ctx.chatKey, role: ctx.role, itemTitle: ctx.item, price: ctx.price, floorPrice: ctx.floorPrice, text: summary }); rerender(); }
+        catch (err) { notify?.(`发送失败：${err.message}`, 'error'); }
+    }, { container: inp.parentElement, label: '附件' });
 }
 
 async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
@@ -117,9 +127,9 @@ async function openBuyDialog(platform, item, dealPrice, rerender, notify) {
         });
     }
     const res = await openFormDialog({
-        title: `确认下单 · ${formatMoney(pay, cur)}`,
+        title: `确认下单 · ${formatWorldMoney(pay, cur)}`,
         fields,
-        submitText: `支付 ${formatMoney(pay, cur)}`,
+        submitText: `支付 ${formatWorldMoney(pay, cur)}`,
     });
     if (!res) return;
     try {
@@ -151,7 +161,7 @@ function renderOrdersList(body, orders, { backApp, cur, rerender, notify }) {
                 <div class="ll-row-title"><b>${escapeHtml(ord.title)}</b>${platTag}${giftTag}${paidTag}</div>
                 <div style="display:flex; gap:4px; align-items:center;">${asBadge}<span class="ll-chip">${escapeHtml(stage)}</span></div>
             </div>
-            <small class="ll-muted">${escapeHtml(ord.shop)} · ${ord.paidBy ? `${escapeHtml(ord.paidBy)}代付` : '实付'} ${escapeHtml(formatMoney(ord.price, cur))}${ord.addressSnapshot ? ` · ${escapeHtml(ord.addressSnapshot.label)}` : ''}</small>
+            <small class="ll-muted">${escapeHtml(ord.shop)} · ${ord.paidBy ? `${escapeHtml(ord.paidBy)}代付` : '实付'} ${escapeHtml(formatWorldMoney(ord.price, cur))}${ord.addressSnapshot ? ` · ${escapeHtml(ord.addressSnapshot.label)}` : ''}</small>
             ${ord.pickupCode && ord.statusIdx === 4 ? `<div class="ll-pickup-box">${ord.giftToName ? `礼物已达 <b>${escapeHtml(ord.giftToName)}</b><span>点确认签收触发对方反馈</span>` : `取件码 <b>${escapeHtml(ord.pickupCode)}</b><span>凭码签收自动入背包</span>`}</div>` : ''}
             ${ord.traces?.[0] ? `<div class="ll-trace-line">${escapeHtml(ord.traces[0].time)} · ${escapeHtml(ord.traces[0].text)}</div>` : ''}
             ${ord.afterSale?.reply ? `<div class="ll-trace-line">售后回复：${escapeHtml(ord.afterSale.reply)}</div>` : ''}
@@ -187,7 +197,7 @@ function renderOrdersList(body, orders, { backApp, cur, rerender, notify }) {
             if (!res) return;
             asBtn.disabled = true; asBtn.textContent = '审核中…';
             try {
-                const r = await applyAfterSale({ orderId: ord.id, kind: res.kind, reason: res.reason });
+                const r = await enqueueAfterSale({ orderId: ord.id, kind: res.kind, reason: res.reason });
                 notify(r.approve ? `售后通过：${r.reply}` : `商家拒绝：${r.reply}`, r.approve ? 'info' : 'error');
                 rerender();
             } catch (err) { notify(`申请失败：${err.message}`, 'error'); asBtn.disabled = false; asBtn.textContent = '退换货'; }
@@ -212,7 +222,7 @@ export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWit
                     <button type="button" class="ll-stab ${tbTab === 'orders' ? 'active' : ''}" data-t="orders">订单${pendingCnt ? ` (${pendingCnt})` : ''}</button>
                     <button type="button" class="ll-stab ${tbTab === 'addr' ? 'active' : ''}" data-t="addr">地址</button>
                 </div>
-                <button type="button" class="ll-chip" id="ll-tb-bal" style="cursor:pointer;" title="打开钱包背包">余额 ${st.wallet.initialized ? escapeHtml(formatMoney(st.wallet.balance, cur)) : '未推演'}</button>
+                <button type="button" class="ll-chip" id="ll-tb-bal" style="cursor:pointer;" title="打开钱包背包">余额 ${st.wallet.initialized ? escapeHtml(formatWorldMoney(st.wallet.balance, cur)) : '未推演'}</button>
             </div>
             <div class="ll-pane" id="ll-tb-body"></div>
         </div>
@@ -234,7 +244,7 @@ export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWit
         const doRefresh = async () => {
             tbKeyword = kwIn.value.trim();
             goBtn.disabled = true; goBtn.textContent = '加载中…';
-            try { await refreshShopFeed('taobao', tbKeyword); rerender(); }
+            try { const items = await enqueueShopFeed('taobao', tbKeyword, chatId); rerender(); }
             catch (err) { notify(`加载失败：${err.message}`, 'error'); goBtn.disabled = false; goBtn.textContent = '换一批'; }
         };
         goBtn.onclick = doRefresh;
@@ -248,7 +258,7 @@ export function renderTaobaoApp(root, { rerender, notify, openApp, openWeChatWit
                 <div class="ll-shop-top"><span class="ll-chip">${escapeHtml(it.tag)}</span><small>${escapeHtml(it.sales)}</small></div>
                 <b class="ll-shop-title">${escapeHtml(it.title)}</b>
                 <div class="ll-shop-desc">${escapeHtml(it.desc)}</div>
-                <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
+                <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatWorldMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
                 <div class="ll-shop-acts">
                     <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付</button>
                     <button type="button" class="ll-btn-xs" data-a="chat">客服</button>
@@ -354,7 +364,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
         const res = await openFormDialog({
             title: '背包物品挂闲鱼',
             fields: [
-                { name: 'id', label: '选择物品', type: 'select', value: owned[0].id, options: owned.map((x) => ({ value: x.id, label: `${x.name} ×${x.qty}（参考 ${formatMoney(x.customPrice ?? x.estimatedPrice, cur)}）` })) },
+                { name: 'id', label: '选择物品', type: 'select', value: owned[0].id, options: owned.map((x) => ({ value: x.id, label: `${x.name} ×${x.qty}（参考 ${formatWorldMoney(x.customPrice ?? x.estimatedPrice, cur)}）` })) },
                 { name: 'price', label: `挂售价 (${cur})`, type: 'number', value: String(Math.max(1, Math.round((owned[0].customPrice ?? owned[0].estimatedPrice ?? 50) * 0.8))), required: true },
                 { name: 'desc', label: '转手文案', value: '九成新闲置出，可小刀' },
             ],
@@ -385,7 +395,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
         const doRefresh = async () => {
             xyKeyword = kwIn.value.trim();
             goBtn.disabled = true; goBtn.textContent = '刷新中…';
-            try { await refreshShopFeed('xianyu', xyKeyword); rerender(); }
+            try { const items = await enqueueShopFeed('xianyu', xyKeyword, chatId); rerender(); }
             catch (err) { notify(`刷新失败：${err.message}`, 'error'); goBtn.disabled = false; goBtn.textContent = '换一批'; }
         };
         goBtn.onclick = doRefresh;
@@ -399,7 +409,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
                 <div class="ll-shop-top"><span class="ll-chip">${escapeHtml(it.tag)}</span><small>${escapeHtml(it.sales)}</small></div>
                 <b class="ll-shop-title">${escapeHtml(it.title)}</b>
                 <div class="ll-shop-desc">${escapeHtml(it.desc)}</div>
-                <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
+                <div class="ll-shop-meta"><span class="ll-shop-price">${escapeHtml(formatWorldMoney(it.price, cur))}</span><small>${escapeHtml(it.shop)}</small></div>
                 <div class="ll-shop-acts">
                     <button type="button" class="ll-btn-xs" data-a="share" title="转发给好友或请 TA 代付">代付</button>
                     <button type="button" class="ll-btn-xs" data-a="haggle">砍价</button>
@@ -428,10 +438,10 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
     if (!sh.xyListings.length) { body.innerHTML = '<div class="ll-empty-sm">暂无在售商品</div>'; return; }
     sh.xyListings.forEach((l) => {
         const card = document.createElement('div'); card.className = 'll-card-col';
-        const stTag = l.status === 'sold' ? `已售出 ${formatMoney(l.soldPrice, cur)}` : (l.status === 'off' ? '已下架' : '在售');
+        const stTag = l.status === 'sold' ? `已售出 ${formatWorldMoney(l.soldPrice, cur)}` : (l.status === 'off' ? '已下架' : '在售');
         card.innerHTML = `
             <div class="ll-pane-head"><b>${escapeHtml(l.name)}</b><span class="ll-chip">${escapeHtml(stTag)}</span></div>
-            <small class="ll-muted">标价 ${escapeHtml(formatMoney(l.price, cur))} · ${escapeHtml(l.desc)}</small>
+            <small class="ll-muted">标价 ${escapeHtml(formatWorldMoney(l.price, cur))} · ${escapeHtml(l.desc)}</small>
             ${l.status === 'active' ? `
                 <div class="ll-row-acts" style="flex-wrap:wrap;">
                     <button type="button" class="ll-btn-xs ll-btn-pri" data-a="summon">召唤买家</button>
@@ -444,7 +454,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
         if (l.status === 'active') {
             card.querySelector('[data-a="summon"]').onclick = async (e) => {
                 const b = e.currentTarget; b.disabled = true; b.textContent = '找买家中…';
-                try { const arr = await summonXianyuBuyers(l.id); notify(`来了 ${arr.length} 位咨询买家`); rerender(); }
+                try { const arr = await enqueueSummonXianyuBuyers(l.id, chatId); notify(`来了 ${arr.length} 位咨询买家`); rerender(); }
                 catch (err) { notify(err.message, 'error'); b.disabled = false; b.textContent = '召唤买家'; }
             };
             card.querySelector('[data-a="reprice"]').onclick = async () => {
@@ -457,7 +467,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
         (l.buyers || []).forEach((by) => {
             const row = document.createElement('div'); row.className = 'll-card-row';
             const lastMsg = (sh.chats[by.chatKey] || []).slice(-1)[0]?.text || '';
-            row.innerHTML = `<div class="ll-row-main"><div class="ll-row-title"><b>${escapeHtml(by.name)}</b><span class="ll-chip">${escapeHtml(by.style)}</span><span class="ll-chip">出价 ${escapeHtml(formatMoney(by.offer, cur))}</span></div><small>${escapeHtml(lastMsg.slice(0, 44))}</small></div>${l.status === 'active' ? '<div class="ll-row-acts"><button type="button" class="ll-btn-xs" data-a="talk">聊</button><button type="button" class="ll-btn-xs ll-btn-pri" data-a="deal">卖给他</button></div>' : ''}`;
+            row.innerHTML = `<div class="ll-row-main"><div class="ll-row-title"><b>${escapeHtml(by.name)}</b><span class="ll-chip">${escapeHtml(by.style)}</span><span class="ll-chip">出价 ${escapeHtml(formatWorldMoney(by.offer, cur))}</span></div><small>${escapeHtml(lastMsg.slice(0, 44))}</small></div>${l.status === 'active' ? '<div class="ll-row-acts"><button type="button" class="ll-btn-xs" data-a="talk">聊</button><button type="button" class="ll-btn-xs ll-btn-pri" data-a="deal">卖给他</button></div>' : ''}`;
             const talkBtn = row.querySelector('[data-a="talk"]');
             if (talkBtn) talkBtn.onclick = () => {
                 activeChatCtx = {
@@ -465,7 +475,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
                     title: by.name, item: l.name, price: l.price, floorPrice: by.maxPrice,
                     onOfferUpdate: (p) => { by.offer = p; saveChatState(); },
                     onDeal: (p) => {
-                        try { const r = acceptXianyuOffer(l.id, by.id, p); notify(`已售出回血 ${formatMoney(r.pay, cur)}`); }
+                        try { const r = acceptXianyuOffer(l.id, by.id, p); notify(`已售出回血 ${formatWorldMoney(r.pay, cur)}`); }
                         catch (err) { notify(err.message, 'error'); }
                     },
                 };
@@ -475,7 +485,7 @@ export function renderXianyuApp(root, { rerender, notify, openWeChatWith }) {
             if (dealBtn) dealBtn.onclick = () => {
                 try {
                     const r = acceptXianyuOffer(l.id, by.id);
-                    notify(`已卖给 ${by.name}，回血 ${formatMoney(r.pay, cur)}`);
+                    notify(`已卖给 ${by.name}，回血 ${formatWorldMoney(r.pay, cur)}`);
                     rerender();
                 } catch (err) { notify(err.message, 'error'); }
             };

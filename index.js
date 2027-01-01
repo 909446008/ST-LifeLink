@@ -9,6 +9,7 @@ import { syncFromMvuToLifeLink } from './src/mvu-sync.js';
 import { syncPromptInjectionToST } from './src/story-sync.js';
 import { mountLifeLinkFab, openLifeLinkShell, renderShellContent, showPhoneBanner, updateFabBadge, syncLifeLinkThemeNow } from './src/ui-shell.js';
 import { installLifeLinkBridge } from './src/lifelink-bridge.js';
+import { installWorldPreviewBanner } from './src/ui-world-preview-banner.js';
 import { startProactiveScheduler, triggerStoryDrivenProactive, resetSchedulerSessionTimers } from './src/proactive-scheduler.js';
 import {
     configureSyncHooks, onHostGenerationStarted, onHostGenerationEnded, onHostMessageReceived,
@@ -21,7 +22,7 @@ let syncVisibilityHandler = null;
 let syncUnloadHandlers = null;
 
 const MODULE_TAG = '[ST-LifeLink]';
-const ASSET_VERSION = '2.7.0';
+const ASSET_VERSION = '2.7.8'; // P5-L12：群成员池与群临时会话样式生效，随 CSS 递增破缓存
 let initialized = false;
 let bridgeUnsub = null;
 let hostThemeObs = null;
@@ -273,6 +274,7 @@ function bootstrap() {
         mountLifeLinkFab();
         mountWandMenuEntry();
         installLifeLinkBridge();
+        installWorldPreviewBanner();
         syncContactsFromBubbleBridge();
         syncFromMvuToLifeLink();
         syncPromptInjectionToST();
