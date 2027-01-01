@@ -124,7 +124,7 @@ export async function generateLiveDanmakuBatch(roomTitle, userLine = '') {
     return (Array.isArray(data?.danmaku) ? data.danmaku : []).filter((d) => d?.text).slice(0, 6);
 }
 
-/** 群临时会话回复：复用 wechatChat 提示词与模型路由，历史只读 qqTempChats，不污染好友会话 */
+/** QQ 私聊回复：独立 qqDirect 提示词与模型路由，历史只读 qqTempChats，不污染微信好友会话 */
 export async function generateTempChatReply(chat, userText, { imageDataUrl = '', fileText = '' } = {}) {
     const ctx = getSTContext();
     const st = getChatState();
@@ -140,7 +140,7 @@ export async function generateTempChatReply(chat, userText, { imageDataUrl = '',
     const action = fileText
         ? `用户发来：「${userText}」\n【附件内容】\n${String(fileText).slice(0, 6000)}`
         : `用户发来：「${userText}」`;
-    const messages = renderPromptMessages('wechatChat', {
+    const messages = renderPromptMessages('qqDirect', {
         char: chat.name,
         user: ctx?.name1 || '我',
         persona,
@@ -158,10 +158,10 @@ export async function generateTempChatReply(chat, userText, { imageDataUrl = '',
         : messages;
     let raw;
     try {
-        raw = await runLifeLinkAi({ task: 'wechatChat', messages: visualMessages, temperature: 0.85 });
+        raw = await runLifeLinkAi({ task: 'qqDirect', messages: visualMessages, temperature: 0.85 });
     } catch (err) {
         if (imageDataUrl && /400|422|vision|image|multimodal/i.test(String(err?.message || ''))) {
-            raw = await runLifeLinkAi({ task: 'wechatChat', messages, temperature: 0.8 });
+            raw = await runLifeLinkAi({ task: 'qqDirect', messages, temperature: 0.8 });
         } else throw err;
     }
     const parsed = parseJsonLoose(raw);

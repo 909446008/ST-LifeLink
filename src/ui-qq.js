@@ -30,7 +30,9 @@ import { placeFoodOrder, listMerchants, ensureMerchants } from './food-engine.js
 import { formatWorldMoney } from './world-profile-session.js';
 import { ensureGroupMembers, isGroupMemberFriend, addGroupMember, removeGroupMember, getTempChat, ensureTempChat, findGroupMember, ensureQqGroups, findGroup, createQqGroup, setActiveGroupId } from './qq-members.js';
 import { renderTempChatPane, setActiveTemp, enqueueTempChatIntent, activeTempNorm } from './ui-qq-temp.js';
-import { sendFriendRequest } from './social-relations.js';
+import { sendFriendRequest, acceptFriendRequest, dismissFriendRequest } from './social-relations.js';
+import { listQqFriendGroups, getQqFriendGroup, ensureQqFriendNotices, updateQqFriendNotice } from './qq-members.js';
+import { openQqProfileCard } from './ui-qq-profile.js';
 
 let qqTab = 'group';
 registerSessionResetHook(() => { qqTab = 'group'; });
@@ -96,11 +98,64 @@ registerActionHandler('qq.reply', { prepare: prepareQqReply, apply: applyQqReply
 
 import { isQqFriendHidden } from './ui-qq-social.js';
 
+function openQqNoticeLayer(st, { rerender, notify }) {
+    const LAYER = 'll-qq-notice-layer';
+    const STYLE = 'll-qq-notice-style';
+    if (!document.getElementById(STYLE)) {
+        const css = document.createElement('style');
+        css.id = STYLE;
+        css.textContent = `#${LAYER}{position:fixed;inset:0;z-index:100086;display:flex;align-items:center;justify-content:center;background:rgba(6,8,15,0.34);}
+#${LAYER} .ll-qn-card{width:min(400px,calc(100vw - 28px));max-height:min(78dvh,580px);overflow:auto;border:1px solid var(--ll-border,#303648);border-radius:16px;background:var(--ll-panel,#1b1e2b);color:var(--ll-fg,#edf0f8);padding:14px;display:flex;flex-direction:column;gap:8px;}
+#${LAYER} .ll-qn-head{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:700;}
+#${LAYER} .ll-qn-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--ll-border-soft,rgba(255,255,255,0.1));font-size:12px;}
+#${LAYER} .ll-qn-row .ll-qn-main{flex:1;min-width:0;}
+#${LAYER} .ll-qn-row button{min-height:36px;}
+@media(pointer:coarse){#${LAYER} .ll-qn-row button{min-height:44px;}}`;
+        document.body.appendChild(css);
+    }
+    document.getElementById(LAYER)?.remove();
+    const list = ensureQqFriendNotices(st);
+    const statusLabel = { pending: '等待处理', accepted: '已通过', rejected: '已拒绝', ignored: '已忽略' };
+    const layer = document.createElement('div');
+    layer.id = LAYER;
+    layer.innerHTML = `<div class="ll-qn-card" role="dialog" aria-label="好友通知">
+        <div class="ll-qn-head"><span>好友通知</span><button type="button" class="ll-btn-xs" data-a="close">关闭</button></div>
+        <div class="ll-qn-list">${list.length ? list.map((n) => {
+            const sub = n.dir === 'in' ? '请求添加你为 QQ 好友' : (n.status === 'pending' ? '你发出的好友申请 · 等待对方处理' : '你发出的好友申请');
+            const acts = (n.dir === 'in' && n.status === 'pending')
+                ? '<button type="button" class="ll-btn-xs ll-btn-pri" data-act="accept">同意</button><button type="button" class="ll-btn-xs" data-act="ignore">忽略</button>'
+                : `<span class="ll-chip">${statusLabel[n.status] || n.status}</span>`;
+            return `<div class="ll-qn-row" data-id="${escapeHtml(n.id)}"><div class="ll-qn-main"><b>${escapeHtml(n.name)}</b><div class="ll-muted">${escapeHtml(sub)}${n.note ? ' · ' + escapeHtml(n.note) : ''} · ${escapeHtml(n.atWorld || '')}</div></div>${acts}</div>`;
+        }).join('') : '<div class="ll-empty-sm">暂无好友通知</div>'}</div>
+    </div>`;
+    document.body.appendChild(layer);
+    const close = () => { layer.remove(); document.removeEventListener('keydown', onKey); rerender(); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    layer.addEventListener('click', (e) => { if (e.target === layer) close(); });
+    layer.querySelector('[data-a="close"]').onclick = close;
+    layer.querySelectorAll('.ll-qn-row').forEach((row) => {
+        const n = list.find((x) => x.id === row.dataset.id);
+        row.querySelector('[data-act="accept"]')?.addEventListener('click', () => {
+            acceptFriendRequest(n.name, getActiveChatId(), 'qq');
+            updateQqFriendNotice(st, n.name, { status: 'accepted', dir: 'in' });
+            notify?.(`已同意 ${n.name} 的 QQ 好友申请`);
+            close();
+        });
+        row.querySelector('[data-act="ignore"]')?.addEventListener('click', () => {
+            dismissFriendRequest(n.name, getActiveChatId(), 'qq');
+            updateQqFriendNotice(st, n.name, { status: 'ignored', dir: 'in' });
+            notify?.(`已忽略 ${n.name} 的申请`);
+            close();
+        });
+    });
+}
+
 export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
     const st = getChatState();
     const userName = getSTContext()?.name1 || '我';
     const friends = st.contacts.filter((c) => c.status === 'friend' && !isQqFriendHidden(c));
-    const blacklist = st.contacts.filter((c) => c.social?.mine?.blocked);
+    const blacklist = st.contacts.filter((c) => c.platforms?.qq?.mine?.blocked || (!c.platforms && c.social?.mine?.blocked));
     const groups = ensureQqGroups(st);
     const grp = findGroup(st);
     const directChats = Object.values(st.qqTempChats || {}).filter((c) => c && c.source === 'friend' && (c.messages?.length || 0) > 0);
@@ -208,7 +263,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
             row.querySelector('[data-a="dm"]').onclick = () => { setActiveTemp(m.peerNorm); qqTab = 'temp'; rerender(); };
             const addBtn = row.querySelector('[data-a="add"]');
             if (addBtn) addBtn.onclick = async () => {
-                const r = sendFriendRequest(m.name, { note: '', chatId: getActiveChatId() });
+                const r = sendFriendRequest(m.name, { note: '', chatId: getActiveChatId(), platform: 'qq' });
                 if (r?.ok) {
                     const m2 = await import('./gate-wiring.js');
                     await m2.enqueueFriendRequestJudge({ nameOrNorm: m.name, affection: 50 }, '');
@@ -254,15 +309,19 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
 
     if (qqTab === 'friends') {
         const myPresence = userPresenceOf(st);
+        const notices = ensureQqFriendNotices(st);
+        const pendingNotices = notices.filter((n) => n && n.status === 'pending').length;
+        const groups = listQqFriendGroups(st);
         body.innerHTML = `<div class="ll-pane">
             <div class="ll-qq-presence">
                 <span>我的状态</span>
                 <select class="ll-select" id="ll-qq-mode">${Object.entries(QQ_PRESENCE_MODES).map(([k, v]) => `<option value="${k}"${myPresence.mode === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
                 <input class="ll-input" id="ll-qq-custom" placeholder="自定义状态" value="${escapeHtml(myPresence.customText)}" maxlength="40" />
                 <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-qq-save">更新</button>
+                <button type="button" class="ll-btn-xs" id="ll-qq-notices">好友通知${pendingNotices ? `<i class="ll-badge">${pendingNotices}</i>` : ''}</button>
             </div>
             <div class="ll-sec-title">特别关心（好感 ≥ 70）</div><div class="ll-list" id="ll-qq-top"></div>
-            <div class="ll-sec-title">我的好友</div><div class="ll-list" id="ll-qq-all"></div>
+            ${groups.map((g, i) => `<div class="ll-sec-title">${escapeHtml(g)}</div><div class="ll-list" id="${i === 0 ? 'll-qq-all' : `ll-qq-grp-${i}`}"></div>`).join('')}
             <div class="ll-sec-title">黑名单</div><div class="ll-list" id="ll-qq-black"></div>
         </div>`;
         body.querySelector('#ll-qq-save').onclick = () => {
@@ -272,6 +331,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
             saveChatState(); syncPromptInjectionToST(); rerender();
             notify?.(`状态已更新：${QQ_PRESENCE_MODES[mode]}`);
         };
+        body.querySelector('#ll-qq-notices').onclick = () => openQqNoticeLayer(st, { rerender, notify });
         const renderRow = (c, box, blacklisted = false) => {
             if (isQqFriendHidden(c)) return;
             const acts = blacklisted
@@ -283,30 +343,42 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
                 ? `<span class="ll-qq-spark is-${spark.level}" title="连续 ${spark.days} 个剧情日双向消息">${svgIcon('spark', 12)} ${QQ_SPARK_LABEL[spark.level]}</span>`
                 : '';
             const row = document.createElement('div'); row.className = `ll-card-row${blacklisted ? ' ll-qq-frozen' : ''}`;
-            row.innerHTML = `<span class="ll-av"></span><div class="ll-row-main"><b>${escapeHtml(c.name)}</b>${blacklisted ? ' <em class="ll-tag-red">已拉黑</em>' : ''}${sparkHtml}<small>${blacklisted ? '已屏蔽' : escapeHtml(vis.label)}${vis.customText ? ` · ${escapeHtml(vis.customText)}` : ''} · ${escapeHtml(c.relation || '好友')}</small></div><div class="ll-row-acts">${acts}</div>`;
+            row.innerHTML = `<span class="ll-av" data-a="profile" title="查看资料"></span><div class="ll-row-main"><b data-a="profile">${escapeHtml(c.name)}</b>${blacklisted ? ' <em class="ll-tag-red">已拉黑</em>' : ''}${sparkHtml}<small>${blacklisted ? '已屏蔽' : escapeHtml(vis.label)}${vis.customText ? ` · ${escapeHtml(vis.customText)}` : ''} · ${escapeHtml(c.relation || getQqFriendGroup(c))}</small></div><div class="ll-row-acts">${acts}</div>`;
             mountAvatarEl(row.querySelector('.ll-av'), c.avatarRef || getBridgeCharacterAvatars(c.name).mainRef, c.name);
+            row.querySelectorAll('[data-a="profile"]').forEach((el) => {
+                el.style.cursor = 'pointer';
+                el.onclick = (e) => {
+                    e.stopPropagation();
+                    openQqProfileCard(c, { rerender, notify, onChat: openQqFriendChat, onPoke: () => pokeFriend(c) });
+                };
+            });
             if (blacklisted) {
                 row.querySelector('[data-a="unblock"]').onclick = async () => {
                     const m = await import('./social-relations.js');
-                    m.unblockContact(c.norm || c.name, getActiveChatId());
+                    m.unblockContact(c.norm || c.name, getActiveChatId(), 'qq');
                     notify?.(`已解除拉黑 ${c.name}`);
                     rerender();
                 };
             } else {
-                row.querySelector('[data-a="poke"]').onclick = () => {
-                    grp.messages.push({ id: uid('qm'), author: '系统', text: `你拍了拍 ${c.name}`, time: st.worldTime.time, isSys: true });
-                    recordPendingStoryEvent(`你在 QQ 上戳了戳 ${c.name}`, { type: 'qq' });
-                    saveChatState(); syncPromptInjectionToST(); notify(`已戳一戳 ${c.name}`);
-                };
+                row.querySelector('[data-a="poke"]').onclick = () => pokeFriend(c);
                 row.querySelector('[data-a="dm"]').onclick = () => openQqFriendChat(c);
             }
             import('./ui-qq-social.js').then((m) => m.attachQqSocialMenu(row, c, { chatId: getActiveChatId(), notify, onRerender: rerender }));
             box.appendChild(row);
         };
+        const pokeFriend = (c) => {
+            grp.messages.push({ id: uid('qm'), author: '系统', text: `你拍了拍 ${c.name}`, time: st.worldTime.time, isSys: true });
+            recordPendingStoryEvent(`你在 QQ 上戳了戳 ${c.name}`, { type: 'qq' });
+            saveChatState(); syncPromptInjectionToST(); notify(`已戳一戳 ${c.name}`);
+            rerender();
+        };
         const tops = friends.filter((c) => (c.affection ?? 50) >= 70);
-        const rest = friends.filter((c) => (c.affection ?? 50) < 70);
         if (!tops.length) body.querySelector('#ll-qq-top').innerHTML = '<div class="ll-empty-sm">暂无特别关心好友</div>'; else tops.forEach((c) => renderRow(c, body.querySelector('#ll-qq-top')));
-        if (!rest.length) body.querySelector('#ll-qq-all').innerHTML = '<div class="ll-empty-sm">暂无更多好友</div>'; else rest.forEach((c) => renderRow(c, body.querySelector('#ll-qq-all')));
+        groups.forEach((g, i) => {
+            const box = body.querySelector(`#${i === 0 ? 'll-qq-all' : `ll-qq-grp-${i}`}`);
+            const list = friends.filter((c) => (c.affection ?? 50) < 70 && getQqFriendGroup(c) === g);
+            if (!list.length) box.innerHTML = '<div class="ll-empty-sm">暂无好友</div>'; else list.forEach((c) => renderRow(c, box));
+        });
         if (!blacklist.length) body.querySelector('#ll-qq-black').innerHTML = '<div class="ll-empty-sm">暂无黑名单联系人</div>'; else blacklist.forEach((c) => renderRow(c, body.querySelector('#ll-qq-black'), true));
         return;
     }
@@ -348,7 +420,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
             const btn = e.currentTarget; btn.disabled = true; btn.textContent = '刷新中…';
             try {
                 const pick = friends[Math.floor(Math.random() * friends.length)];
-                const post = await generateMomentPost(pick);
+                const post = await generateMomentPost(pick, 'qzone');
                 const item = { id: uid('qz'), author: pick.name, text: post.text, imagePrompt: post.imagePrompt || '', imageRef: '', time: st.worldTime.time, likes: [] };
                 st.qzone.unshift(item); saveChatState(); rerender();
                 if (item.imagePrompt && Number(getSettings().autoGenImageLimit ?? 1) > 0) {

@@ -15,7 +15,7 @@ export const EXTRA_PROMPT_DEFAULTS = {
         usr('def_sf_usr', '搜索词：{{keyword}}\n【世界观与剧情】\n{{context}}'),
     ],
     shopChat: [
-        sys('def_sc2_sys', '你扮演{{role}}，在手机交易软件里与用户文字沟通，口吻真实简短（每条 4~40 字，1~3 条）。\n- 若是卖家：可以讨价还价，但不得低于心理底价 {{floor}}；用户出价合理时可接受，并在 deal 中给出成交价。\n- 若是买家：会砍价、问细节、偶尔放鸽子；愿意成交时在 deal 中给出成交价。\n- 若是店铺客服：礼貌但有个性，可解答物流、尺码、优惠。\n严格输出 JSON：{"messages":["消息"],"deal":0,"leave":false}（deal 为 0 表示未成交，leave 为 true 表示对方不想谈了）'),
+        sys('def_sc2_sys', '当前软件：{{platform}}（淘宝或闲鱼）。你扮演{{role}}，与用户文字沟通，口吻真实简短（每条 4~40 字，1~3 条）。\n- 若是卖家：可以讨价还价，但不得低于心理底价 {{floor}}；用户出价合理时可接受，并在 deal 中给出成交价。\n- 若是买家：会砍价、问细节、偶尔放鸽子；愿意成交时在 deal 中给出成交价。\n- 若是店铺客服：礼貌但有个性，可解答物流、尺码、优惠。\n严格输出 JSON：{"messages":["消息"],"deal":0,"leave":false}（deal 为 0 表示未成交，leave 为 true 表示对方不想谈了）'),
         usr('def_sc2_usr', '商品：{{item}}\n标价：{{price}}\n【世界观】\n{{context}}\n【聊天记录】\n{{history}}\n用户刚发：「{{text}}」'),
     ],
     afterSale: [

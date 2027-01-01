@@ -43,7 +43,7 @@ export function buildStoryInjectionBlock(chatId = '') {
     if (!s.enabled || !s.autoInjectToStory) return '';
     const st = getChatState(chatId);
     const unsynced = (st.pendingEvents || []).filter(isEventInjectable);
-    const parts = [];
+    const parts = ['【手机 App 来源边界（仅作者可见）】以下记录来自用户手机不同 App，每条已标来源与可见范围；同一人的好感与关系事实跨微信 / QQ 共享，好友 / 拉黑 / 删除 / 申请按平台各自独立，勿把某个 App 的消息或仅用户可见内容带到另一个 App。'];
     if (unsynced.length > 0) {
         const coreList = unsynced.filter((e) => e.tier !== 'ambient').slice(-10);
         const ambientList = unsynced.filter((e) => e.tier === 'ambient').slice(-6);
@@ -75,27 +75,27 @@ export function buildStoryInjectionBlock(chatId = '') {
     // L7 外卖在途状态摘要（不含金额明细）
     let foodBlock = '';
     try { foodBlock = foodPromptSnippet(st); } catch { foodBlock = ''; }
-    if (foodBlock) parts.push(foodBlock);
+    if (foodBlock) parts.push('【来源：外卖】\n' + foodBlock);
     // L6 用户当前位置（不含坐标）
     let geoBlock = '';
     try { geoBlock = geoPromptSnippet(st); } catch { geoBlock = ''; }
-    if (geoBlock) parts.push(geoBlock);
+    if (geoBlock) parts.push('【来源：地图】\n' + geoBlock);
     // L8 进行中行程状态（不含金额明细）
     let rideBlock = '';
     try { rideBlock = ridePromptSnippet(st); } catch { rideBlock = ''; }
-    if (rideBlock) parts.push(rideBlock);
+    if (rideBlock) parts.push('【来源：打车】\n' + rideBlock);
     // P5-L11 QQ 在线状态（仅作者可见，隐身对用户不可见）
     let presenceBlock = '';
     try { presenceBlock = presencePromptSnippet(st); } catch { presenceBlock = ''; }
-    if (presenceBlock) parts.push(presenceBlock);
+    if (presenceBlock) parts.push('【来源：QQ 状态 · 仅作者可见】\n' + presenceBlock);
     // P5-L11 角色私下往来（仅作者可见，用户不知情）
     let peerBlock = '';
     try { peerBlock = peerChatPromptSnippet(st); } catch { peerBlock = ''; }
-    if (peerBlock) parts.push(peerBlock);
+    if (peerBlock) parts.push('【来源：角色私下往来 · 仅作者可见，用户不知情】\n' + peerBlock);
     // P5-L12 群临时会话（仅用户可见、其他角色不知情，不进全文）
     let tempBlock = '';
     try { tempBlock = tempChatPromptSnippet(st); } catch { tempBlock = ''; }
-    if (tempBlock) parts.push(tempBlock);
+    if (tempBlock) parts.push('【来源：QQ 私聊 · 仅用户可见，其他角色不知情】\n' + tempBlock);
     return parts.join('\n');
 }
 

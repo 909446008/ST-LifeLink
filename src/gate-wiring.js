@@ -160,7 +160,7 @@ export function enqueueSummonXianyuBuyers(listingId, chatId = '') {
  * - 降级：无可用模型 / 方案未配置时按好感阈值确定性判定（≥60 同意，<60 拒绝），不挂死
  * - 判定结果经 setRequestResult 写回 + stll:event 通知 BubbleSkin 弹窗
  */
-export function enqueueFriendRequestJudge({ nameOrNorm, note = '', affection = 50 }, chatId = '') {
+export function enqueueFriendRequestJudge({ nameOrNorm, note = '', affection = 50, platform = 'wechat' }, chatId = '') {
     register('social.friendRequest', {
         waitGate: 'scan',
         async prepare(payload) {
@@ -186,9 +186,9 @@ export function enqueueFriendRequestJudge({ nameOrNorm, note = '', affection = 5
                 replyNote = accepted ? '行吧，通过了。' : '不太熟，还是算了。';
             }
             if (accepted === null) accepted = false;
-            social.setRequestResult(payload.nameOrNorm, { accepted, replyNote });
+            social.setRequestResult(payload.nameOrNorm, { accepted, replyNote, platform: payload.platform || 'wechat' });
             return { __result: { accepted, replyNote } };
         },
     });
-    return enqueue('social.friendRequest', { nameOrNorm, note, affection }, { chatId, waitGate: 'scan' });
+    return enqueue('social.friendRequest', { nameOrNorm, note, affection, platform }, { chatId, waitGate: 'scan' });
 }

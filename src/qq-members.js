@@ -82,7 +82,8 @@ export function ensureGroupMembers(st, grp = findGroup(st)) {
 export function isGroupMemberFriend(st, m) {
     const norm = normalizeName(m?.peerNorm || m?.name || '');
     const c = (st?.contacts || []).find((x) => x && (x.norm === norm || normalizeName(x.name) === norm));
-    return Boolean(c && c.status === 'friend' && !c.social?.mine?.blocked && !c.social?.mine?.deleted && !c.social?.theirs?.blocked);
+    const s = c?.platforms?.qq || c?.social;
+    return Boolean(c && c.status === 'friend' && !s?.mine?.blocked && !s?.mine?.deleted && !s?.theirs?.blocked && !s?.theirs?.deleted);
 }
 
 export function findGroupMember(st, nameOrNorm, grp = findGroup(st)) {
@@ -196,4 +197,62 @@ export function tempChatPromptSnippet(st) {
         return `- 群成员 ${c.name} 通过 QQ 群临时会话发来：${body}（仅用户可见，其他角色不知情）`;
     });
     return `【QQ 群临时会话（仅用户可见，其他角色不知情）】\n${lines.join('\n')}`;
+}
+
+/* ---------------- 真实 QQ 好友分组与好友通知 ---------------- */
+
+export function getQqFriendGroup(c) {
+    return String(c?.platforms?.qq?.group || '我的好友').trim() || '我的好友';
+}
+
+export function setQqFriendGroup(c, name) {
+    const clean = String(name || '').trim().slice(0, 16) || '我的好友';
+    if (!c || typeof c !== 'object') return clean;
+    if (!c.platforms || typeof c.platforms !== 'object') c.platforms = {};
+    if (!c.platforms.qq || typeof c.platforms.qq !== 'object') c.platforms.qq = {};
+    c.platforms.qq.group = clean;
+    saveChatState();
+    return clean;
+}
+
+export function listQqFriendGroups(st) {
+    const set = new Set(['我的好友']);
+    for (const c of (st?.contacts || [])) {
+        if (c && c.status === 'friend' && !c.social?.mine?.deleted) set.add(getQqFriendGroup(c));
+    }
+    return [...set];
+}
+
+export function ensureQqFriendNotices(st) {
+    if (!st) return [];
+    if (!Array.isArray(st.qqFriendNotices)) st.qqFriendNotices = [];
+    return st.qqFriendNotices;
+}
+
+export function pushQqFriendNotice(st, { name, norm = '', dir = 'out', status = 'pending', note = '', atWorld = '' } = {}) {
+    if (!st || !String(name || '').trim()) return null;
+    const list = ensureQqFriendNotices(st);
+    const cleanNorm = normalizeName(norm || name);
+    const hit = list.find((x) => x && normalizeName(x.norm || x.name) === cleanNorm && x.dir === dir && x.status === 'pending');
+    if (hit) {
+        if (note) hit.note = String(note).slice(0, 120);
+        return hit;
+    }
+    const item = {
+        id: uid('qn'), name: String(name).trim().slice(0, 24), norm: cleanNorm,
+        dir, status, note: String(note || '').slice(0, 120),
+        atWorld: atWorld || `${st.worldTime?.date || ''} ${st.worldTime?.time || ''}`.trim(),
+        createdAt: Date.now(),
+    };
+    list.unshift(item);
+    if (list.length > 60) list.length = 60;
+    return item;
+}
+
+export function updateQqFriendNotice(st, nameOrNorm, { status = 'accepted', dir = '' } = {}) {
+    const norm = normalizeName(nameOrNorm);
+    const list = ensureQqFriendNotices(st);
+    const hit = list.find((x) => x && normalizeName(x.norm || x.name) === norm && (!dir || x.dir === dir) && x.status === 'pending');
+    if (hit) { hit.status = status; saveChatState(); return hit; }
+    return null;
 }

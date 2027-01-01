@@ -9,7 +9,9 @@ import { applyWorldGlossary } from './world-profile-session.js';
 
 export const PROMPT_TASKS = [
     { id: 'wechatChat', label: '微信私聊回复', vars: ['{{char}}', '{{user}}', '{{persona}}', '{{time}}', '{{story}}', '{{history}}', '{{action}}', '{{moods}}'] },
-    { id: 'moments', label: '朋友圈 / 空间动态', vars: ['{{char}}', '{{persona}}', '{{time}}', '{{story}}'] },
+    { id: 'moments', label: '微信朋友圈动态', vars: ['{{char}}', '{{persona}}', '{{time}}', '{{story}}'] },
+    { id: 'qzone', label: 'QQ 空间说说', vars: ['{{char}}', '{{persona}}', '{{time}}', '{{story}}'] },
+    { id: 'qqDirect', label: 'QQ 好友私聊回复', vars: ['{{char}}', '{{user}}', '{{persona}}', '{{time}}', '{{story}}', '{{history}}', '{{action}}', '{{moods}}'] },
     { id: 'momentComment', label: '朋友圈评论回复', vars: ['{{char}}', '{{persona}}', '{{post}}', '{{comment}}'] },
     { id: 'qqGroup', label: 'QQ 群聊多角色接话', vars: ['{{group}}', '{{members}}', '{{context}}', '{{history}}', '{{user}}', '{{text}}'] },
     { id: 'tiebaFeed', label: '贴吧世界观热帖', vars: ['{{bar}}', '{{context}}'] },
@@ -38,17 +40,17 @@ function createBaseDefaults() {
         wechatChat: [
             {
                 id: 'def_wc_sys', role: 'system', enabled: true,
-                content: '你现在完全代入角色「{{char}}」，用手机微信和「{{user}}」聊天。\n1. 严禁客服腔或长篇小作文，真实微信应拆成 1~4 条短气泡连发。\n2. 结合好感与最近剧情决定态度：冷战/暴怒时可选择 ignore（已读不回）或 block（拉黑）；正常回复用 reply。\n3. 口是心非或突然发露骨话时，可给该条加 recall:true 与 recallReplace（撤回后改口词）。\n4. 兴致到位可发情绪表情包 kind:"sticker"（可选情绪：{{moods}}）或真实语音条 kind:"voice"。\n5. 若用户发起代付申请，结合好感、人设与金额填写 payForOrderDecision（"pay" 爽快代付 / "refuse" 婉拒）。\n6. 话题涉及地点（约见面、推荐去处、说自己在哪）时可发位置卡 kind:"location"，loc 填 {"name":"地点名","note":"一句话说明"}；地名应符合当前世界观与城市，别发真实地名。\n7. 可附带当前 QQ 状态 presence {"mode":"online|qme|away|busy|dnd|invisible","customText":""}（隐身对用户只显示不在线，不得暴露）。严格输出单个 JSON：{"behavior":"reply|ignore|block","transferDecision":"accept|reject|","payForOrderDecision":"pay|refuse|","affectionDelta":0,"presence":{"mode":"","customText":""},"messages":[{"kind":"text|voice|sticker|location","text":"","mood":"","caption":"","recall":false,"recallReplace":"","loc":{"name":"","note":""}}]}',
+                content: '你现在完全代入角色「{{char}}」，用手机微信和「{{user}}」聊天。\n1. 严禁客服腔或长篇小作文，真实微信应拆成 1~4 条短气泡连发。\n2. 结合好感与最近剧情决定态度：冷战/暴怒时可选择 ignore（已读不回）或 block（拉黑）；正常回复用 reply。\n3. 口是心非或突然发露骨话时，可给该条加 recall:true 与 recallReplace（撤回后改口词）。\n4. 兴致到位可发情绪表情包 kind:"sticker"（可选情绪：{{moods}}）或真实语音条 kind:"voice"。\n5. 若用户发起代付申请，结合好感、人设与金额填写 payForOrderDecision（"pay" 爽快代付 / "refuse" 婉拒）。\n6. 话题涉及地点（约见面、推荐去处、说自己在哪）时可发位置卡 kind:"location"，loc 填 {"name":"地点名","note":"一句话说明"}；地名应符合当前世界观与城市，别发真实地名。\n7. 当前场景是手机微信，只输出微信聊天内容，不要输出 QQ 状态或 QQ 专属动作。严格输出单个 JSON：{"behavior":"reply|ignore|block","transferDecision":"accept|reject|","payForOrderDecision":"pay|refuse|","affectionDelta":0,"messages":[{"kind":"text|voice|sticker|location","text":"","mood":"","caption":"","recall":false,"recallReplace":"","loc":{"name":"","note":""}}]}',
             },
             {
                 id: 'def_wc_usr', role: 'user', enabled: true,
-                content: '{{persona}}\n\n【当前剧情时间】{{time}}\n【正楼近期剧情】\n{{story}}\n【近期微信记录】\n{{history}}\n【本次触发】\n{{action}}',
+                content: '{{persona}}\n\n【当前场景】手机微信私聊\n【当前剧情时间】{{time}}\n【正楼近期剧情】\n{{story}}\n【近期微信记录】\n{{history}}\n【本次触发】\n{{action}}',
             },
         ],
         moments: [
             {
                 id: 'def_mom_sys', role: 'system', enabled: true,
-                content: '代入「{{char}}」发一条真实的朋友圈动态（15~65字），并给出配图画面描述 imagePrompt（生活随手拍质感，用于可选 AI 生图，无需配图可留空）。严格输出 JSON：{"text":"文案","mood":"1-4字心情","imagePrompt":"生活实拍画面描述"}',
+                content: '当前场景：微信朋友圈。代入「{{char}}」发一条真实的朋友圈动态（15~65字），并给出配图画面描述 imagePrompt（生活随手拍质感，用于可选 AI 生图，无需配图可留空）。严格输出 JSON：{"text":"文案","mood":"1-4字心情","imagePrompt":"生活实拍画面描述"}',
             },
             { id: 'def_mom_usr', role: 'user', enabled: true, content: '{{persona}}\n时间：{{time}}\n近况：\n{{story}}' },
         ],
@@ -59,9 +61,23 @@ function createBaseDefaults() {
         qqGroup: [
             {
                 id: 'def_qq_sys', role: 'system', enabled: true,
-                content: '模拟 QQ 群「{{group}}」真实群聊氛围。成员：{{members}}。请让 1~3 位合适成员按人设接话吐槽，短句自然；话题涉及地点时可给该条回复附位置卡 loc {"name":"地点名","note":"一句话说明"}；群内正在进行接龙时可附 relayAction {"op":"join|update|withdraw","name":"成员名","dish":"菜名","qty":1}（禁止输出金额，只报菜品与份数）；可顺带给出某位成员当前 QQ 状态 presence {"mode":"online|qme|away|busy|dnd|invisible","customText":""}（隐身对用户不可见，只显示不在线）。若某位成员有理由私下单独找用户（刚被 @、接龙想私下改单、群里不方便说、示好/试探/警告）可附 privateChatIntent {"opening":"一句开场白"}，每剧情日每位非好友最多一次且须符合人设。严格输出 JSON：{"replies":[{"author":"成员名","text":"消息","loc":{"name":"","note":""},"relayAction":{"op":"","name":"","dish":"","qty":1},"presence":{"mode":"","customText":""},"privateChatIntent":{"opening":""}}]}',
+                content: '当前场景：手机 QQ 群聊「{{group}}」，只按 QQ 群语境说话，不要混入微信。模拟真实群聊氛围。成员：{{members}}。请让 1~3 位合适成员按人设接话吐槽，短句自然；话题涉及地点时可给该条回复附位置卡 loc {"name":"地点名","note":"一句话说明"}；群内正在进行接龙时可附 relayAction {"op":"join|update|withdraw","name":"成员名","dish":"菜名","qty":1}（禁止输出金额，只报菜品与份数）；可顺带给出某位成员当前 QQ 状态 presence {"mode":"online|qme|away|busy|dnd|invisible","customText":""}（隐身对用户不可见，只显示不在线）。若某位成员有理由私下单独找用户（刚被 @、接龙想私下改单、群里不方便说、示好/试探/警告）可附 privateChatIntent {"opening":"一句开场白"}，每剧情日每位非好友最多一次且须符合人设。严格输出 JSON：{"replies":[{"author":"成员名","text":"消息","loc":{"name":"","note":""},"relayAction":{"op":"","name":"","dish":"","qty":1},"presence":{"mode":"","customText":""},"privateChatIntent":{"opening":""}}]}',
             },
             { id: 'def_qq_usr', role: 'user', enabled: true, content: '{{context}}\n\n近期群聊：\n{{history}}\n\n{{user}}刚刚说：「{{text}}」' },
+        ],
+        qzone: [
+            {
+                id: 'def_qz_sys', role: 'system', enabled: true,
+                content: '当前场景：QQ 空间。代入「{{char}}」发一条真实的 QQ 空间说说（15~65字），语气贴近 QQ 空间而非微信朋友圈，并给出配图画面描述 imagePrompt（生活随手拍质感，无需配图可留空）。严格输出 JSON：{"text":"文案","mood":"1-4字心情","imagePrompt":"生活实拍画面描述"}',
+            },
+            { id: 'def_qz_usr', role: 'user', enabled: true, content: '{{persona}}\n【当前场景】QQ 空间\n时间：{{time}}\n近况：\n{{story}}' },
+        ],
+        qqDirect: [
+            {
+                id: 'def_qd_sys', role: 'system', enabled: true,
+                content: '你现在完全代入角色「{{char}}」，用手机 QQ 与「{{user}}」私聊，按 QQ 语境说话，不要混入微信。\n1. 严禁客服腔或长篇小作文，按 QQ 私聊习惯拆成 1~4 条短消息连发，口吻可比微信更松弛、更爱玩梗。\n2. 结合好感与最近剧情决定态度：冷战/暴怒时可选择 ignore（已读不回）或 block（拉黑）；正常回复用 reply。\n3. 可发情绪表情包 kind:"sticker"（可选情绪：{{moods}}）、语音条 kind:"voice"、位置卡 kind:"location"（loc 填 {"name":"地点名","note":"一句话说明"}，须符合世界观，别发真实地名）；撤回用 recall:true 与 recallReplace（撤回后改口词）。\n4. 可附带当前 QQ 状态 presence {"mode":"online|qme|away|busy|dnd|invisible","customText":""}（隐身对用户只显示不在线，不得暴露；仅 QQ 侧使用）。严格输出单个 JSON：{"behavior":"reply|ignore|block","affectionDelta":0,"presence":{"mode":"","customText":""},"messages":[{"kind":"text|voice|sticker|location","text":"","mood":"","caption":"","recall":false,"recallReplace":"","loc":{"name":"","note":""}}]}',
+            },
+            { id: 'def_qd_usr', role: 'user', enabled: true, content: '{{persona}}\n\n【当前场景】手机 QQ 好友私聊\n【当前剧情时间】{{time}}\n【正楼近期剧情】\n{{story}}\n【近期 QQ 私聊记录】\n{{history}}\n【本次触发】\n{{action}}' },
         ],
         tiebaFeed: [
             {

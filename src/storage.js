@@ -96,6 +96,7 @@ export function getChatState(chatId = '') {
     if (!Array.isArray(st.qqGroups)) st.qqGroups = [{ id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] }];
     if (!st.qqPresence || typeof st.qqPresence !== 'object') st.qqPresence = { user: { mode: 'online', customText: '', source: 'manual', updatedWorldAt: '' } };
     if (!st.qqTempChats || typeof st.qqTempChats !== 'object' || Array.isArray(st.qqTempChats)) st.qqTempChats = {};
+    if (!Array.isArray(st.qqFriendNotices)) st.qqFriendNotices = [];
     if (!Array.isArray(st.qzone)) st.qzone = [];
     if (!st.tieba || typeof st.tieba !== 'object') st.tieba = { bars: ['都市吃瓜吧', '日常树洞吧'], activeBar: '都市吃瓜吧', posts: [] };
     if (!st.douyin || typeof st.douyin !== 'object') st.douyin = { videos: [], activeIdx: 0, liveRoom: { host: '', title: '深夜连麦直播间', danmaku: [], viewers: 128 } };

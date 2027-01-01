@@ -193,15 +193,15 @@ export async function generateWeChatReply(contact, userAction) {
     };
 }
 
-export async function generateMomentPost(contact) {
+export async function generateMomentPost(contact, task = 'moments') {
     const st = getChatState();
-    const messages = renderPromptMessages('moments', {
+    const messages = renderPromptMessages(task, {
         char: contact.name,
         persona: buildCharacterPersonaBrief(contact),
         time: `${st.worldTime.date} ${st.worldTime.time}`,
         story: getRecentStorySnippet().slice(0, 6000) || '（日常）',
     });
-    const raw = await runLifeLinkAi({ task: 'moments', messages, temperature: 0.85 });
+    const raw = await runLifeLinkAi({ task, messages, temperature: 0.85 });
     const parsed = parseJsonLoose(raw);
     return {
         text: String(parsed?.text || raw || '今天天气不错。').trim().slice(0, 160),

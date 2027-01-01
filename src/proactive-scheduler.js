@@ -87,7 +87,7 @@ async function executeAppPush(appKey) {
     // 委托派发不涉及联系人，不受限；微信主动私聊检查目标联系人是否被冻结
     if (appKey === 'wechat') {
         const frozenPeers = new Set(
-            (st.contacts || []).filter((c) => c && isContactFrozen(c)).map((c) => c.norm),
+            (st.contacts || []).filter((c) => c && (isContactFrozen(c) || isContactFrozen(c, 'qq'))).map((c) => c.norm),
         );
         if (frozenPeers.size > 0) {
             const candidates = (st.contacts || []).filter((c) => c && c.status === 'friend' && !blockedPeers.has(c.norm) && !frozenPeers.has(c.norm));

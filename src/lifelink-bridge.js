@@ -157,17 +157,17 @@ export function installLifeLinkBridge() {
             catch (err) { return { ok: false, reason: err?.message || '赴约安排失败' }; }
         },
         /** 好友申请：走 D30 剧情时钟冷却，AI 判定仍由 friendRequest 任务处理 */
-        requestFriend: async (nameOrNorm, { note = '', affection = 50 } = {}) => {
+        requestFriend: async (nameOrNorm, { note = '', affection = 50, platform = 'wechat' } = {}) => {
             try {
                 const mod = await import('./social-relations.js');
-                const r = mod.sendFriendRequest(nameOrNorm, { note: String(note || '').slice(0, 120) });
+                const r = mod.sendFriendRequest(nameOrNorm, { note: String(note || '').slice(0, 120), platform });
                 if (r?.ok) {
                     // D37 闸门：等扫描排空后 AI 判定（降级按好感阈值），结果经 setRequestResult + stll:event 通知
                     // displayName 用 resolveLinkContact 查显示名（非归一化 norm），否则 AI 提示词丢角色人设
                     const contact = bridge.resolveLinkContact(nameOrNorm);
                     const displayName = contact?.name || nameOrNorm;
                     const wiring = await import('./gate-wiring.js');
-                    wiring.enqueueFriendRequestJudge({ nameOrNorm: displayName, note: String(note || ''), affection }, '');
+                    wiring.enqueueFriendRequestJudge({ nameOrNorm: displayName, note: String(note || ''), affection, platform }, '');
                 }
                 return { ok: Boolean(r?.ok), cooling: Boolean(r?.cooling), reason: r?.reason || '' };
             } catch (err) {

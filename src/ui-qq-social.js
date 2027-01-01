@@ -47,11 +47,12 @@ export function attachQqSocialMenu(row, contact, { chatId = '', notify, onRerend
             menu.remove();
             const { blockContact, unblockContact, deleteContact } = await import('./social-relations.js');
             if (act === 'block') {
-                if (contact.social?.mine?.blocked) {
-                    unblockContact(contact.norm || contact.name, chatId);
+                const qqBlocked = Boolean(contact.platforms?.qq?.mine?.blocked || contact.social?.mine?.blocked);
+            if (qqBlocked) {
+                    unblockContact(contact.norm || contact.name, chatId, 'qq');
                     notify?.(`已解除拉黑 ${contact.name}`);
                 } else {
-                    blockContact(contact.norm || contact.name, chatId);
+                    blockContact(contact.norm || contact.name, chatId, 'qq');
                     notify?.(`已拉黑 ${contact.name}`);
                 }
             } else if (act === 'delete') {

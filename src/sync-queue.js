@@ -34,6 +34,7 @@ import { pushCharacterInfoToBubbleSkin } from './bridge-client.js';
 import { syncFromMvuToLifeLink } from './mvu-sync.js';
 import { parseWorldTimeText, applyWorldTimePatch } from './world-clock.js';
 import { isContactFrozen } from './social-relations.js';
+import { pushQqFriendNotice } from './qq-members.js';
 
 const runtimes = new Map();
 const listeners = new Set();
@@ -848,7 +849,7 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
             const curStatus = exist.status;
             const snapC = snap.contacts[norm];
             let blockedContact = false;
-            const frozenContact = isContactFrozen(exist);
+            const frozenContact = isContactFrozen(exist) || isContactFrozen(exist, 'qq');
             if (frozenContact && nextStatus !== curStatus) {
                 drafts.push(makeContactDraft({ floorKey, idx, name: c.name, norm, field: 'status', current: curStatus, proposed: nextStatus, label: `${c.name} 已被${exist.social?.mine?.deleted ? '删除' : '拉黑'}，正文提到的状态变动进对账，不直接写入（好感跟随正文）` }));
             }
@@ -896,6 +897,7 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
                 }
             }
             if (c.action === 'friend_request') notices.push({ title: '新的好友申请', body: `${c.name} 请求添加你为微信好友`, app: 'contacts' });
+            if (c.action === 'friend_request') pushQqFriendNotice(st, { name: c.name, norm: contact.norm, dir: 'in', status: 'pending', note: '来自剧情正文', atWorld: `${st.worldTime?.date || ''} ${st.worldTime?.time || ''}`.trim() });
         } else {
             const contact = {
                 id: uid('ct'), name: String(c.name).trim(), norm, alias: '', gender: c.gender || 'unknown',
@@ -921,7 +923,7 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
             st.contacts.push(peer);
             push({ path: 'contacts', op: 'push', id: peerNorm, before: null, after: deepClone(peer), cat: 'contact', label: `新增联系人 ${peer.name}` });
             applied++;
-        } else if (isContactFrozen(peer)) {
+        } else if (isContactFrozen(peer) || isContactFrozen(peer, 'qq')) {
             drafts.push(makeContactDraft({ floorKey, idx, name: peer.name, norm: peerNorm, field: 'status', current: peer.status, proposed: '消息送达', label: `${peer.name} 已被${peer.social?.mine?.deleted ? '删除' : '拉黑'}，忽略正文中的消息与状态恢复` }));
             continue;
         } else if (peer.status === 'discovered') {

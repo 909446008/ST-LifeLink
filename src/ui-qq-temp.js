@@ -98,11 +98,11 @@ export function sendTempUserMessage(nameOrNorm, payload = {}, chatId = '') {
     const norm = normalizeName(nameOrNorm);
     const contact = (st.contacts || []).find((c) => c && (c.norm === norm || normalizeName(c.name) === norm));
     const isFriend = isGroupMemberFriend(st, { peerNorm: norm, name: nameOrNorm });
-    const s = contact ? getSocialState(contact.name, chatId)?.social : null;
-    if (contact && (isContactFrozen(contact) || s?.theirs?.blocked) && !isFriend) {
+    const s = contact ? getSocialState(contact.name, chatId, 'qq')?.social : null;
+    if (contact && (isContactFrozen(contact, 'qq') || s?.theirs?.blocked) && !isFriend) {
         appendTempMessage(st, norm, { sender: 'system', kind: 'text', text: '消息已发出，但被对方拒收' });
         // userAware 只记「我方察觉对方拉黑/删除」，我方主动拉黑不写
-        if (s?.theirs?.blocked || s?.theirs?.deleted) markUserAwareFromSendFailure(contact.name, { reason: 'rejected', chatId });
+        if (s?.theirs?.blocked || s?.theirs?.deleted) markUserAwareFromSendFailure(contact.name, { reason: 'rejected', chatId, platform: 'qq' });
         return { blocked: true };
     }
     const item = appendTempMessage(st, norm, {
@@ -143,7 +143,7 @@ export function renderTempChatPane(hostEl, { nameOrNorm, groupId = '', rerender,
     hostEl.querySelector('#ll-temp-back').onclick = () => { setActiveTemp(''); if (onBack) onBack(); else rerender(); };
     const addBtn = hostEl.querySelector('#ll-temp-add');
     if (addBtn) addBtn.onclick = async () => {
-        const r = sendFriendRequest(chat.name, { note: '', chatId: window.SillyTavern?.getContext?.()?.chatId || '' });
+        const r = sendFriendRequest(chat.name, { note: '', chatId: window.SillyTavern?.getContext?.()?.chatId || '', platform: 'qq' });
         if (r?.ok) {
             const m = await import('./gate-wiring.js');
             await m.enqueueFriendRequestJudge({ nameOrNorm: chat.name, affection: 50 }, '');
