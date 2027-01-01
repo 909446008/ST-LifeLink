@@ -5,12 +5,60 @@
  */
 
 import { normalizeName, uid } from './utils.js';
-import { getChatState, saveChatState } from './storage.js';
+import { getChatState, saveChatState, registerSessionResetHook } from './storage.js';
 
+let activeGroupId = '';
+registerSessionResetHook(() => { activeGroupId = ''; });
+
+export function setActiveGroupId(id) {
+    activeGroupId = String(id || '');
+}
+
+export function getActiveGroupId() {
+    return activeGroupId;
+}
+
+/** 保证群数组存在且每个群具备完整字段；兼容旧存档只有 1 个群 */
+export function ensureQqGroups(st) {
+    if (!st) return [];
+    if (!Array.isArray(st.qqGroups) || !st.qqGroups.length) {
+        st.qqGroups = [{ id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] }];
+    }
+    for (const g of st.qqGroups) {
+        if (!g || typeof g !== 'object') continue;
+        if (!g.id) g.id = uid('grp');
+        if (!Array.isArray(g.members)) g.members = [];
+        if (!Array.isArray(g.messages)) g.messages = [];
+    }
+    return st.qqGroups;
+}
+
+/** 真实 QQ 多群：显式 id 优先，否则当前激活群，再退回默认群 */
 export function findGroup(st, groupId = '') {
-    const list = st?.qqGroups;
-    if (!Array.isArray(list) || !list.length) return null;
-    return (groupId && list.find((g) => g.id === groupId)) || list[0];
+    const list = ensureQqGroups(st);
+    return (groupId && list.find((g) => g.id === groupId)) || (activeGroupId && list.find((g) => g.id === activeGroupId)) || list[0] || null;
+}
+
+/** 从好友建群：真实 QQ「创建群聊 → 从好友中选择」，建群后不自动通知成员 */
+export function createQqGroup(st, { name, memberNames = [] } = {}) {
+    const clean = String(name || '').trim().slice(0, 30);
+    if (!st || !clean) return null;
+    const list = ensureQqGroups(st);
+    if (list.some((g) => g.name === clean)) return null;
+    const members = [];
+    for (const raw of (Array.isArray(memberNames) ? memberNames : [])) {
+        const cleanName = String(raw || '').trim().slice(0, 24);
+        if (!cleanName) continue;
+        const norm = normalizeName(cleanName);
+        if (members.some((m) => normalizeName(m.name) === norm)) continue;
+        const c = (st.contacts || []).find((x) => x && (x.norm === norm || normalizeName(x.name) === norm));
+        members.push({ peerNorm: c?.norm || norm, name: c?.name || cleanName, role: 'member', joinedWorld: `${st.worldTime?.date || ''} ${st.worldTime?.time || ''}`.trim(), source: c ? 'friend' : 'user' });
+    }
+    const grp = { id: uid('grp'), name: clean, members, messages: [], relay: null, createdWorld: `${st.worldTime?.date || ''} ${st.worldTime?.time || ''}`.trim() };
+    list.push(grp);
+    activeGroupId = grp.id;
+    saveChatState();
+    return grp;
 }
 
 /** 首次从现有好友播种成员池；之后 grp.members 独立演化，删除好友不自动退群 */
@@ -87,22 +135,26 @@ export function getTempChat(st, nameOrNorm, groupId = '') {
     return hit || null;
 }
 
-export function ensureTempChat(st, nameOrNorm, groupId = '') {
+export function ensureTempChat(st, nameOrNorm, groupId = '', source = '') {
     const norm = normalizeName(nameOrNorm);
     if (!norm) return null;
     const map = ensureTempChats(st);
     let chat = getTempChat(st, norm);
     if (!chat) {
         const mem = findGroupMember(st, norm, findGroup(st, groupId));
+        const c = (st.contacts || []).find((x) => x && (x.norm === norm || normalizeName(x.name) === norm));
         chat = {
             peerNorm: norm,
-            name: mem?.name || String(nameOrNorm).trim(),
+            name: c?.name || mem?.name || String(nameOrNorm).trim(),
             groupId: groupId || findGroup(st)?.id || 'grp_main',
+            source: source || (c ? 'friend' : 'group'),
             messages: [],
             unread: 0,
             lastWorldAt: '',
         };
         map[norm] = chat;
+    } else if (source && !chat.source) {
+        chat.source = source;
     }
     return chat;
 }

@@ -1984,3 +1984,35 @@ body.ll-wm-interacting { user-select: none !important; -webkit-user-select: none
 .ll-qq-temp-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; font-size: 12px; color: var(--ll-muted); background: var(--ll-card); border-bottom: 1px solid var(--ll-border-soft); }
 .ll-qq-temp-banner.is-friend { justify-content: flex-start; }
 .ll-qq-temp-list { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; max-height: 150px; overflow: auto; border-bottom: 1px solid var(--ll-border-soft); }
+
+/* 真实 QQ：会话切换条（多群 + 好友单聊 + 创建群聊） */
+#ll-overlay .ll-qq-convbar { display:flex; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid var(--ll-border-soft); background:var(--ll-panel); flex:0 0 auto; }
+#ll-overlay .ll-qq-convchips { display:flex; align-items:center; gap:6px; min-width:0; overflow-x:auto; scrollbar-width:none; flex:1 1 auto; }
+#ll-overlay .ll-qq-convchips::-webkit-scrollbar { display:none; }
+#ll-overlay .ll-qq-convchip { flex:0 0 auto; border:1px solid var(--ll-border-soft); background:var(--ll-card); color:var(--ll-muted); border-radius:999px; padding:5px 11px; font-size:12px; cursor:pointer; white-space:nowrap; min-height:32px; }
+#ll-overlay .ll-qq-convchip.is-on { background:var(--ll-acc-soft); border-color:var(--ll-acc); color:var(--ll-acc); font-weight:600; }
+#ll-overlay .ll-qq-list-t { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+@media (pointer:coarse) { #ll-overlay .ll-qq-convchip { min-height:40px; } }
+
+/* 手机 / 平板：QQ 五个功能等宽一行、44px 命中、高亮居中，不被在线胶囊挤歪 */
+#ll-overlay.ll-mode-phone .ll-sub-tabs,
+#ll-overlay.ll-mode-tablet .ll-sub-tabs { display:flex; flex-wrap:nowrap; gap:2px; padding:0 4px; flex:1 1 auto; width:0; min-width:0; }
+#ll-overlay.ll-mode-phone .ll-sub-tabs .ll-chip,
+#ll-overlay.ll-mode-tablet .ll-sub-tabs .ll-chip { display:none; }
+#ll-overlay.ll-mode-phone .ll-sub-tabs .ll-stab,
+#ll-overlay.ll-mode-tablet .ll-sub-tabs .ll-stab {
+    flex:1 1 0; min-width:0; min-height:44px; padding:4px 2px;
+    display:inline-flex; align-items:center; justify-content:center;
+    font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#ll-overlay.ll-mode-phone .ll-sub-tabs .ll-stab.active,
+#ll-overlay.ll-mode-tablet .ll-sub-tabs .ll-stab.active {
+    border-radius:10px; background:var(--ll-acc-soft); color:var(--ll-acc);
+    box-shadow: inset 0 -2px 0 var(--ll-acc);
+}
+@media (pointer:coarse) {
+    #ll-overlay .ll-stab { min-height:44px; white-space:nowrap; }
+}
+
+/* 桌面 QQ 窄窗：导航五项等高不换行，高亮与文字不歪 */
+#ll-overlay .ll-qq-nav-btn { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-sizing:border-box; height:40px; min-height:40px; line-height:1.3; display:flex; align-items:center; }

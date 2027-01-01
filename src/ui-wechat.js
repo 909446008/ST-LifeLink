@@ -208,7 +208,8 @@ export function renderWeChatApp(root, { activePeerNorm, setActivePeer, subView, 
     expireOverduePayRequests(st);
     const s = getSettings();
     const userName = getSTContext()?.name1 || '我';
-    const friends = st.contacts.filter((c) => c.status === 'friend' || c.status === 'blocked');
+    // 真实微信：非好友（discovered）也能有会话并收消息，须经「加好友」才成为 friend；已删除会话按 D32 隐藏
+    const friends = st.contacts.filter((c) => (c.status === 'friend' || c.status === 'blocked' || c.status === 'discovered') && !isChatHidden(c));
     const selected = friends.find((c) => c.norm === activePeerNorm) || friends[0] || null;
     if (selected && selected.norm !== activePeerNorm) setActivePeer(selected.norm);
 

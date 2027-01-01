@@ -366,6 +366,7 @@ export function closeLifeLinkShell() {
     lastRenderedShellMode = '';
     if (overlayEl) { overlayEl.remove(); overlayEl = null; shellDragApi = null; }
     updateFabBadge();
+    try { window.dispatchEvent(new CustomEvent('stll:shell-state', { detail: { open: false } })); } catch { /* ignore */ }
 }
 
 function appIconHtml(a, _unread = 0, running = false) {
@@ -682,6 +683,13 @@ export function renderShellContent() {
     updateFabBadge();
 }
 
+// 手机 / 平板态下 BubbleSkin 工作台打开时收起 LINK 壳，避免双层满屏叠压
+if (typeof window !== 'undefined') {
+    window.addEventListener('stbs:workbench-state', (ev) => {
+        if (ev?.detail?.open && overlayEl && getEffectiveShellMode() !== 'desktop') closeLifeLinkShell();
+    });
+}
+
 // 全局跨应用跳转与语音合成钩子（只注册一次，避免重复绑定）
 let appHooksRegistered = false;
 function registerGlobalAppHooks() {
@@ -707,6 +715,10 @@ function registerGlobalAppHooks() {
 }
 
 export function openLifeLinkShell(target = '') {
+    // 手机 / 平板态下通知 BubbleSkin 收起工作台，避免两层满屏叠压
+    if (getEffectiveShellMode() !== 'desktop' && typeof window !== 'undefined') {
+        try { window.dispatchEvent(new CustomEvent('stll:shell-state', { detail: { open: true, from: 'lifelink' } })); } catch { /* ignore */ }
+    }
     syncContactsFromBubbleBridge();
     registerGlobalAppHooks();
     const isExplicitHome = target === '' || (target && typeof target === 'object' && target.app === '');

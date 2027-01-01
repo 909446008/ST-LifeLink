@@ -28,7 +28,7 @@ import { setQqCharPresenceFromAi } from './qq-presence.js';
 import { enqueuePeerChat } from './peer-chat.js';
 import { placeFoodOrder, listMerchants, ensureMerchants } from './food-engine.js';
 import { formatWorldMoney } from './world-profile-session.js';
-import { ensureGroupMembers, isGroupMemberFriend, addGroupMember, removeGroupMember, getTempChat, findGroupMember } from './qq-members.js';
+import { ensureGroupMembers, isGroupMemberFriend, addGroupMember, removeGroupMember, getTempChat, ensureTempChat, findGroupMember, ensureQqGroups, findGroup, createQqGroup, setActiveGroupId } from './qq-members.js';
 import { renderTempChatPane, setActiveTemp, enqueueTempChatIntent, activeTempNorm } from './ui-qq-temp.js';
 import { sendFriendRequest } from './social-relations.js';
 
@@ -40,7 +40,7 @@ const pendingGroupVision = new Map();
 
 async function prepareQqReply(action, ctx) {
     const st = getChatState(ctx.chatId);
-    const grp = st.qqGroups?.[0] || { id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] };
+    const grp = findGroup(st, action.payload?.groupId) || { id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] };
     const media = pendingGroupVision.get(action.id) || {};
     pendingGroupVision.delete(action.id);
     const reps = await generateQqGroupReplies(grp, String(action.payload?.summaryText || ''), media);
@@ -50,7 +50,7 @@ async function prepareQqReply(action, ctx) {
 async function applyQqReply(action, prepared, ctx) {
     const chatId = ctx.chatId;
     const st = getChatState(chatId);
-    const grp = st.qqGroups?.[0];
+    const grp = findGroup(st, action.payload?.groupId);
     if (!grp) return {};
     const reps = Array.isArray(prepared?.reps) ? prepared.reps : [];
     for (const r of reps) {
@@ -101,7 +101,34 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
     const userName = getSTContext()?.name1 || '我';
     const friends = st.contacts.filter((c) => c.status === 'friend' && !isQqFriendHidden(c));
     const blacklist = st.contacts.filter((c) => c.social?.mine?.blocked);
-    const grp = st.qqGroups[0] || { id: 'grp_main', name: '深夜摸鱼群', members: [], messages: [] };
+    const groups = ensureQqGroups(st);
+    const grp = findGroup(st);
+    const directChats = Object.values(st.qqTempChats || {}).filter((c) => c && c.source === 'friend' && (c.messages?.length || 0) > 0);
+    const openQqFriendChat = (c) => {
+        if (!c) return;
+        const chat = ensureTempChat(st, c.norm || c.name, '', 'friend');
+        if (!chat) return;
+        setActiveTemp(chat.peerNorm);
+        qqTab = 'dm';
+        rerender();
+    };
+    const openCreateGroup = async () => {
+        const res = await openFormDialog({
+            title: '创建群聊',
+            fields: [
+                { name: 'name', label: '群名称', required: true, placeholder: '如：周末聚餐群' },
+                { name: 'members', label: '邀请好友（可选）', type: 'textarea', rows: 2, placeholder: friends.length ? `逗号或换行分隔，可选：${friends.slice(0, 6).map((c) => c.name).join('、')}` : '暂无好友，可建空群后添加成员' },
+            ],
+            submitText: '创建',
+        });
+        if (!res?.name) return;
+        const names = String(res.members || '').split(/[,，、\s\n]+/).map((s) => s.trim()).filter(Boolean);
+        const created = createQqGroup(st, { name: res.name, memberNames: names });
+        if (!created) { notify?.('群创建失败：名称为空或已存在同名群', 'error'); return; }
+        qqTab = 'group';
+        notify?.(`已创建群聊「${created.name}」`);
+        rerender();
+    };
     const sc = getPaneSizeClass(root);
     // P4c：容器 ≥760 双栏（左列表含分组导航 + 右聊天舞台），≥1080 三栏；<760 或手机壳单列栈
     const layout = getListLayout(root);
@@ -109,8 +136,8 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
     const navItems = [
         ['group', '群聊'],
         ['members', '群成员'],
-        ['temp', '临时会话'],
-        ['friends', '分组'],
+        ['temp', '私聊'],
+        ['friends', '联系人'],
         ['qzone', '空间'],
     ];
 
@@ -130,22 +157,23 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
                     <div class="ll-qq-nav-foot">在线</div>
                 </aside>
                 <nav class="ll-qq-convlist">
-                    <div class="ll-qq-list-t">会话</div>
-                    ${convRow(grp.name, `${grp.messages.length} 条消息`, () => {}, qqTab === 'group')}
+                    <div class="ll-qq-list-t">群聊 <button type="button" class="ll-btn-xs ll-btn-pri" id="ll-qq-newgrp-wide">建群</button></div>
+                    ${groups.map((g) => convRow(g.name, `${g.messages.length} 条消息`, () => { setActiveGroupId(g.id); qqTab = 'group'; rerender(); }, qqTab === 'group' && g.id === grp.id)).join('')}
                     <div class="ll-qq-list-t">特别关心</div>
-                    ${tops.length ? tops.map((c) => convRow(c.name, c.relation || '好友', () => openWeChatWith(c.norm))).join('') : '<div class="ll-empty-sm">暂无特别关心好友</div>'}
+                    ${tops.length ? tops.map((c) => convRow(c.name, c.relation || '好友', () => openQqFriendChat(c))).join('') : '<div class="ll-empty-sm">暂无特别关心好友</div>'}
                     <div class="ll-qq-list-t">我的好友</div>
-                    ${rest.length ? rest.map((c) => convRow(c.name, c.relation || '好友', () => openWeChatWith(c.norm))).join('') : '<div class="ll-empty-sm">暂无更多好友</div>'}
+                    ${rest.length ? rest.map((c) => convRow(c.name, c.relation || '好友', () => openQqFriendChat(c))).join('') : '<div class="ll-empty-sm">暂无更多好友</div>'}
                 </nav>
                 <section class="ll-qq-stage" id="ll-qq-body"></section>
             </div>
         `;
+        root.querySelector('#ll-qq-newgrp-wide').onclick = openCreateGroup;
         const convBtns = Array.from(root.querySelectorAll('.ll-qq-convlist .ll-qq-conv'));
         convBtns.forEach((btn, i) => {
-            if (i === 0) btn.onclick = () => { qqTab = 'group'; rerender(); };
+            if (i < groups.length) btn.onclick = () => { setActiveGroupId(groups[i].id); qqTab = 'group'; rerender(); };
             else {
-                const c = [...tops, ...rest][i - 1];
-                if (c) btn.onclick = () => openWeChatWith(c.norm);
+                const c = [...tops, ...rest][i - groups.length];
+                if (c) btn.onclick = () => openQqFriendChat(c);
             }
         });
         root.querySelectorAll('.ll-qq-nav-btn[data-qt]').forEach((b) => {
@@ -199,10 +227,10 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
         return;
     }
 
-    if (qqTab === 'temp') {
+    if (qqTab === 'temp' || qqTab === 'dm') {
         const chats = Object.values(st.qqTempChats || {});
         if (!chats.length) {
-            body.innerHTML = '<div class="ll-pane"><div class="ll-sec-title">群临时会话</div><div class="ll-empty-sm">暂无临时会话，可在「群成员」里点私聊发起</div></div>';
+            body.innerHTML = '<div class="ll-pane"><div class="ll-sec-title">私聊</div><div class="ll-empty-sm">暂无私聊，可在「联系人」里点私聊发起</div></div>';
             return;
         }
         const active = chats.find((c) => c.peerNorm === activeTempNorm) || chats[chats.length - 1];
@@ -211,12 +239,16 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
         chats.forEach((c) => {
             const b = document.createElement('button');
             b.type = 'button'; b.className = `ll-qq-conv ${c.peerNorm === active.peerNorm ? 'is-on' : ''}`;
-            b.innerHTML = `<span class="ll-av"></span><span class="ll-qq-conv-txt"><b>${escapeHtml(c.name)}</b><small>${c.unread ? `${c.unread} 条未读 · ` : ''}来自群</small></span>`;
+            const srcLabel = c.source === 'friend' ? '好友单聊' : '来自群';
+            b.innerHTML = `<span class="ll-av"></span><span class="ll-qq-conv-txt"><b>${escapeHtml(c.name)}</b><small>${c.unread ? `${c.unread} 条未读 · ` : ''}${srcLabel}</small></span>`;
             mountAvatarEl(b.querySelector('.ll-av'), getBridgeCharacterAvatars(c.name).mainRef, c.name);
             b.onclick = () => { setActiveTemp(c.peerNorm); rerender(); };
             listEl.appendChild(b);
         });
-        renderTempChatPane(body.querySelector('#ll-temp-pane'), { nameOrNorm: active.peerNorm, groupId: active.groupId, rerender, notify });
+        renderTempChatPane(body.querySelector('#ll-temp-pane'), {
+            nameOrNorm: active.peerNorm, groupId: active.groupId, rerender, notify,
+            onBack: () => { qqTab = active.source === 'friend' ? 'friends' : 'temp'; rerender(); },
+        });
         return;
     }
 
@@ -266,7 +298,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
                     recordPendingStoryEvent(`你在 QQ 上戳了戳 ${c.name}`, { type: 'qq' });
                     saveChatState(); syncPromptInjectionToST(); notify(`已戳一戳 ${c.name}`);
                 };
-                row.querySelector('[data-a="dm"]').onclick = () => openWeChatWith(c.norm);
+                row.querySelector('[data-a="dm"]').onclick = () => openQqFriendChat(c);
             }
             import('./ui-qq-social.js').then((m) => m.attachQqSocialMenu(row, c, { chatId: getActiveChatId(), notify, onRerender: rerender }));
             box.appendChild(row);
@@ -328,7 +360,14 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
         return;
     }
 
-    body.innerHTML = `<div class="ll-qq-relay" id="ll-qq-relay"></div><div class="ll-chat-feed" id="ll-qq-feed"></div><div id="ll-qq-composer"></div>`;
+    const convChips = [
+        ...groups.map((g) => `<button type="button" class="ll-qq-convchip ${g.id === grp.id && qqTab !== 'dm' ? 'is-on' : ''}" data-gid="${escapeHtml(g.id)}">${escapeHtml(g.name)}</button>`),
+        ...directChats.map((c) => `<button type="button" class="ll-qq-convchip ${qqTab === 'dm' && c.peerNorm === activeTempNorm ? 'is-on' : ''}" data-dm="${escapeHtml(c.peerNorm)}">${escapeHtml(c.name)}</button>`),
+    ].join('');
+    body.innerHTML = `<div class="ll-qq-convbar"><div class="ll-qq-convchips">${convChips}</div><button type="button" class="ll-btn-xs ll-btn-pri" id="ll-qq-newgrp">创建群聊</button></div><div class="ll-qq-relay" id="ll-qq-relay"></div><div class="ll-chat-feed" id="ll-qq-feed"></div><div id="ll-qq-composer"></div>`;
+    body.querySelector('#ll-qq-newgrp').onclick = openCreateGroup;
+    body.querySelectorAll('[data-gid]').forEach((b) => { b.onclick = () => { setActiveGroupId(b.dataset.gid); qqTab = 'group'; rerender(); }; });
+    body.querySelectorAll('[data-dm]').forEach((b) => { b.onclick = () => { setActiveTemp(b.dataset.dm); qqTab = 'dm'; rerender(); }; });
     const relayEl = body.querySelector('#ll-qq-relay');
     const renderRelayBar = () => {
         const r = grp.relay;
@@ -439,7 +478,7 @@ export function renderQqApp(root, { rerender, openWeChatWith, notify }) {
 
     // 群聊 AI 回复进 pendingActions：等扫描队列排空且无未确认重 roll 后才出队，每次出队重读最新状态
     const runGroupReply = (summaryText, media = null) => {
-        const action = enqueuePendingAction('qq.reply', { summaryText: String(summaryText || '') }, { chatId: getActiveChatId() });
+        const action = enqueuePendingAction('qq.reply', { summaryText: String(summaryText || ''), groupId: grp.id }, { chatId: getActiveChatId() });
         if (action?.id && media && (media.imageDataUrl || media.fileText)) pendingGroupVision.set(action.id, media);
     };
 

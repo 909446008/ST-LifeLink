@@ -65,7 +65,7 @@ export function createEmptyChatState() {
             gender: 'unknown',
             relation: '当前对话角色',
             affection: 50,
-            status: 'friend',
+            status: 'discovered',
             note: '',
             avatarRef: '',
             moodAvatars: {},
@@ -174,7 +174,7 @@ export function syncContactsFromBubbleBridge(chatId = '') {
             avatarRef: ch.avatarUrl || undefined,
             moodAvatars: ch.moodAvatars || undefined,
             note: exist?.note || ch.manualNote || ch.syncedText || undefined,
-            status: exist ? exist.status : 'friend',
+            status: exist ? exist.status : 'discovered',
         }, chatId);
         count++;
     }

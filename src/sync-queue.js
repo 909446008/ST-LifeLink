@@ -916,7 +916,7 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
         const peerNorm = normalizeName(m.peer);
         let peer = (st.contacts || []).find((x) => x && x.norm === peerNorm);
         if (!peer) {
-            peer = { id: uid('ct'), name: String(m.peer).trim(), norm: peerNorm, alias: '', gender: 'unknown', relation: '', affection: 50, status: 'friend', note: '', avatarRef: '', moodAvatars: {}, updatedAt: Date.now() };
+            peer = { id: uid('ct'), name: String(m.peer).trim(), norm: peerNorm, alias: '', gender: 'unknown', relation: '', affection: 50, status: 'discovered', note: '', avatarRef: '', moodAvatars: {}, updatedAt: Date.now() };
             if (!Array.isArray(st.contacts)) st.contacts = [];
             st.contacts.push(peer);
             push({ path: 'contacts', op: 'push', id: peerNorm, before: null, after: deepClone(peer), cat: 'contact', label: `新增联系人 ${peer.name}` });
@@ -924,12 +924,8 @@ async function applyScanData(chatId, turn, data, { snap, text, forced = false })
         } else if (isContactFrozen(peer)) {
             drafts.push(makeContactDraft({ floorKey, idx, name: peer.name, norm: peerNorm, field: 'status', current: peer.status, proposed: '消息送达', label: `${peer.name} 已被${peer.social?.mine?.deleted ? '删除' : '拉黑'}，忽略正文中的消息与状态恢复` }));
             continue;
-        } else if (peer.status !== 'friend' && peer.status !== 'blocked') {
-            const beforeSt = peer.status;
-            peer.status = 'friend';
-            peer.updatedAt = Date.now();
-            push({ path: contactPath(peerNorm, 'status'), op: 'set', id: peerNorm, before: beforeSt, after: 'friend', cat: 'contact', label: `联系人 ${peer.name} 状态 ${beforeSt}→friend` });
-            applied++;
+        } else if (peer.status === 'discovered') {
+            // 真实微信：正文出现的人不是自动好友，须经通讯录「加好友」判定链才升 friend
         }
         if (peer.status === 'blocked' || peer.social?.mine?.blocked) {
             drafts.push(makeContactDraft({ floorKey, idx, name: peer.name, norm: peerNorm, field: 'status', current: 'blocked', proposed: '消息送达', label: `${peer.name} 已拉黑，忽略正文中的消息` }));

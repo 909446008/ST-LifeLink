@@ -9,6 +9,7 @@ import { getChatState, saveChatState } from './storage.js';
 import { runLifeLinkAi } from './ai-router.js';
 import { renderPromptMessages } from './prompts.js';
 import { enqueuePendingAction, registerActionHandler } from './sync-gate.js';
+import { findGroup } from './qq-members.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { pushJournalEntry } from './sync-journal.js';
 import { upsertPlace } from './geo-engine.js';
@@ -24,7 +25,7 @@ function storyContextBrief(st) {
 }
 
 function relayBrief(st) {
-    const r = st.qqGroups?.[0]?.relay;
+    const r = findGroup(st)?.relay;
     if (!r || r.status === 'closed') return '（无进行中的拼团接龙）';
     return `${r.title || '拼团接龙'}：${(r.entries || []).map((e) => `${e.name} ${e.dish}×${e.qty || 1}`).join('、') || '暂无人报名'}`;
 }
@@ -56,7 +57,7 @@ const PEER_ACTION_TYPES = new Set(['none', 'place', 'calendar', 'relay', 'group_
 
 async function preparePeerChat() {
     const st = getChatState();
-    const grp = st.qqGroups?.[0];
+    const grp = findGroup(st);
     const names = candidateNames(st, grp);
     if (names.length < 2) return { skip: true };
     const history = (grp?.messages || []).slice(-8).map((m) => `${m.author}：${m.text}`).join('\n') || '（暂无）';
@@ -77,7 +78,7 @@ async function preparePeerChat() {
 function applyPeerAction(st, action = {}) {
     const type = String(action.type || 'none');
     const p = action.payload || {};
-    const grp = st.qqGroups?.[0];
+    const grp = findGroup(st);
     if (type === 'place' && p.name) {
         const place = upsertPlace(st, { name: String(p.name).slice(0, 40), kind: 'poi', note: String(p.note || '').slice(0, 80) });
         return place ? `两人在私下把「${place.name}」记进了地点表` : '';

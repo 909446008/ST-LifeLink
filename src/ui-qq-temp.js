@@ -9,7 +9,7 @@ import { getChatState, saveChatState, registerSessionResetHook } from './storage
 import { enqueuePendingAction, registerActionHandler, refreshUi } from './sync-gate.js';
 import { syncPromptInjectionToST } from './story-sync.js';
 import { generateTempChatReply } from './community-engine.js';
-import { appendTempMessage, ensureTempChat, getTempChat, isGroupMemberFriend, findGroupMember } from './qq-members.js';
+import { appendTempMessage, ensureTempChat, getTempChat, isGroupMemberFriend, findGroupMember, findGroup } from './qq-members.js';
 import { isContactFrozen, markUserAwareFromSendFailure, sendFriendRequest, getSocialState } from './social-relations.js';
 import { mountChatComposer } from './ui-chat-composer.js';
 import { attachmentToChatPayload, attachmentSummary } from './attachment-bridge.js';
@@ -121,7 +121,7 @@ export function sendTempUserMessage(nameOrNorm, payload = {}, chatId = '') {
 }
 
 /** 临时会话主面板 */
-export function renderTempChatPane(hostEl, { nameOrNorm, groupId = '', rerender, notify }) {
+export function renderTempChatPane(hostEl, { nameOrNorm, groupId = '', rerender, notify, onBack = null }) {
     const st = getChatState();
     const norm = normalizeName(nameOrNorm);
     const chat = ensureTempChat(st, norm, groupId);
@@ -129,15 +129,18 @@ export function renderTempChatPane(hostEl, { nameOrNorm, groupId = '', rerender,
     setActiveTemp(norm);
     const friend = isGroupMemberFriend(st, { peerNorm: norm, name: chat.name });
     const userName = String(window.SillyTavern?.getContext?.()?.name1 || '我');
-    const grp = (st.qqGroups || [])[0];
-    const banner = friend
-        ? `<div class="ll-qq-temp-banner is-friend">已为好友 · 会话保留</div>`
-        : `<div class="ll-qq-temp-banner">来自「${escapeHtml(grp?.name || 'QQ 群')}」· 你们还不是好友<button type="button" class="ll-btn-xs ll-btn-pri" id="ll-temp-add">添加好友</button></div>`;
-    hostEl.innerHTML = `<div class="ll-qq-temp-head"><button type="button" class="ll-btn-xs" id="ll-temp-back">‹ 群成员</button><b>${escapeHtml(chat.name)}</b>${friend ? '<span class="ll-chip">好友</span>' : '<span class="ll-chip">非好友</span>'}</div>
+    const grp = findGroup(st);
+    const isFriendChat = chat.source === 'friend';
+    const banner = isFriendChat
+        ? ''
+        : (friend
+            ? `<div class="ll-qq-temp-banner is-friend">来自「${escapeHtml(grp?.name || 'QQ 群')}」· 已为好友，会话保留</div>`
+            : `<div class="ll-qq-temp-banner">来自「${escapeHtml(grp?.name || 'QQ 群')}」· 你们还不是好友<button type="button" class="ll-btn-xs ll-btn-pri" id="ll-temp-add">添加好友</button></div>`);
+    hostEl.innerHTML = `<div class="ll-qq-temp-head"><button type="button" class="ll-btn-xs" id="ll-temp-back">‹ ${isFriendChat ? '联系人' : '群成员'}</button><b>${escapeHtml(chat.name)}</b>${friend ? '<span class="ll-chip">好友</span>' : '<span class="ll-chip">非好友</span>'}</div>
         ${banner}
         <div class="ll-chat-feed" id="ll-temp-feed"></div>
         <div id="ll-temp-composer"></div>`;
-    hostEl.querySelector('#ll-temp-back').onclick = () => { setActiveTemp(''); rerender(); };
+    hostEl.querySelector('#ll-temp-back').onclick = () => { setActiveTemp(''); if (onBack) onBack(); else rerender(); };
     const addBtn = hostEl.querySelector('#ll-temp-add');
     if (addBtn) addBtn.onclick = async () => {
         const r = sendFriendRequest(chat.name, { note: '', chatId: window.SillyTavern?.getContext?.()?.chatId || '' });
