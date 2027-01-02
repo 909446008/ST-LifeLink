@@ -3,7 +3,7 @@
  * P4c：容器 ≥760 左列表 + 右详情（双栏 / 多列），<760 单列栈（点联系人进详情，左上返回）
  */
 
-import { escapeHtml, bindSoftConfirm } from './utils.js';
+import { escapeHtml, bindSoftConfirm, getActiveChatId } from './utils.js';
 import { getChatState, saveChatState, syncContactsFromBubbleBridge, recordPendingStoryEvent } from './storage.js';
 import { getBridgeCharacterAvatars, pushCharacterInfoToBubbleSkin, hasBubbleBridge } from './bridge-client.js';
 import { syncPromptInjectionToST } from './story-sync.js';
@@ -17,6 +17,7 @@ let selectedNorm = '';
 let mobileDetail = false;
 
 export function renderContactsApp(root, { rerender, openWeChatWith, notify }) {
+    const chatId = getActiveChatId();
     syncContactsFromBubbleBridge();
     clearAppBadge('contacts');
     const st = getChatState();

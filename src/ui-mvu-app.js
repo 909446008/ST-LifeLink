@@ -8,7 +8,7 @@ import { escapeHtml } from './utils.js';
 import { getSettings, saveSettings } from './settings.js';
 import { inspectMvuCard, getMvuHostState } from './mvu-bridge.js';
 import {
-    higTier, higToolbar, higNavBar, higSearch, higBtn, higRailBtn, higEmpty,
+    higTier, higToolbar, higNavBar, higSearch, higBtn, higRailBtn, higEmpty, higIcon,
     installHigStyles, attachHigDividers,
 } from './ui-hig-kit.js';
 

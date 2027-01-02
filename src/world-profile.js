@@ -18,7 +18,8 @@ export const APP_WHITELIST = Object.freeze([
 /** 默认显示名（仅用于 UI 占位与读取默认值，真实显示名始终以 appSkin.displayLabel 覆盖） */
 export const APP_DEFAULT_LABELS = Object.freeze({
     wechat: '微信', qq: 'QQ', tieba: '贴吧', douyin: '抖音', contacts: '通讯录',
-    calendar: '日历', notes: '备忘录', taobao: '淘宝', xianyu: '闲鱼', wallet: '钱包', settings: '设置',
+    calendar: '日历', notes: '备忘录', taobao: '淘宝', xianyu: '闲鱼', wallet: '钱包',
+    map: '地图', ride: '打车', food: '外卖', mvu: '角色卡变量', settings: '设置',
 });
 
 /** 来源权重默认值（仅作冲突取舍参考，四源之和为 1） */

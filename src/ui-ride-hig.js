@@ -191,14 +191,7 @@ async function confirmBooking(st, rerender, notify) {
     try {
         const ride = requestRide(st, { toPlaceId: to.id, fromPlaceId: from.id, tier: state.tier, driver });
         state.phoneStage = 'detail';
-        try {
-            const { addCrossModuleEvent } = await import('./ui-calendar.js');
-            addCrossModuleEvent({
-                title: `乘车前往 ${to.name}`, date: st.worldTime?.date || '', time: st.worldTime?.time || '',
-                note: `${from.name} → ${to.name} · ${est.tier.label}`, placeId: to.id, placeName: to.name,
-                relatedName: '', source: 'story',
-            });
-        } catch { /* 日历联动失败不影响叫车 */ }
+        // 日历行程条目由 requestRide 统一写入（打车前往「X」，取消/结束时按 calendarId 撤销），此处不再重复添加
         notifyUi('打车', `${ride.driver.driverSurname || ''}师傅已接单，前往「${to.name}」`, 'ride');
     } catch (err) {
         adjustWallet(est.fare, `叫车失败退款 · ${to.name}`, { source: 'ride' });

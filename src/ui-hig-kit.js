@@ -130,12 +130,13 @@ export function closeHigMenu() {
  * @param {{x:number,y:number,items:Array<{id:string,label:string,icon?:string,danger?:boolean,disabled?:boolean}>,onPick:Function}} opts
  */
 export function openHigMenu({ x, y, items = [], onPick }) {
+    installHigStyles();
     closeHigMenu();
     const menu = document.createElement('div');
     menu.className = 'll-hig-menu';
     menu.setAttribute('role', 'menu');
     menu.innerHTML = items.map((it) => `<button type="button" role="menuitem" class="ll-hig-menu-item${it.danger ? ' is-danger' : ''}" data-mid="${escapeHtml(it.id)}" ${it.disabled ? 'disabled' : ''}>${it.icon ? higIcon(it.icon, 14) : '<span class="ll-hig-menu-dot"></span>'}<span>${escapeHtml(it.label)}</span></button>`).join('');
-    document.body.appendChild(menu);
+    (document.getElementById('ll-overlay') || document.body).appendChild(menu);
     menuEl = menu;
     const mw = menu.offsetWidth || 176;
     const mh = menu.offsetHeight || 100;
@@ -213,7 +214,7 @@ export function setHigPhoneTabs(setPhoneTabs, { tabs, active, onSelect, visible 
     if (typeof setPhoneTabs !== 'function') return;
     setPhoneTabs({
         visible,
-        tabs: tabs.map((t) => ({ ...t, iconHtml: higIcon(t.icon, 21) })),
+        tabs: (Array.isArray(tabs) ? tabs : []).map((t) => ({ ...t, iconHtml: higIcon(t.icon, 21) })),
         active,
         onSelect,
     });

@@ -90,6 +90,7 @@ export function ensureWorldTimeSource(st) {
     if (!st) return;
     const wt = st.worldTime;
     if (!wt || typeof wt !== 'object' || !wt.date) { st.worldTime = resolveInitialWorldTime(); return; }
+    if (!wt.todayDate) wt.todayDate = wt.date;
     if (wt.source) return;
     const isLegacy = wt.date === LEGACY.date && wt.time === LEGACY.time && (Number(wt.dayCount) || 1) <= 1;
     if (isLegacy) st.worldTime = resolveInitialWorldTime();

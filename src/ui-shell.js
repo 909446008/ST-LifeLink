@@ -30,7 +30,7 @@ import { refreshLiveWorldTime } from './world-clock.js';
 import { installOsStyles, startOsEventSource, stopOsEventSource, closeOsPopover, osToast, installOsEntityDelegates, osOn } from './ui-os-kit.js';
 import { renderOsChrome, syncOsChromeTime, renderOsDock, disposeOsChrome } from './ui-os-chrome.js';
 import { renderOsWidgets, syncWidgetNodes, handleOsWidgetCommand, disposeOsWidgets } from './ui-os-widgets.js';
-import { closeHigMenu } from './ui-hig-kit.js';
+import { closeHigMenu, installHigStyles } from './ui-hig-kit.js';
 import { clearCustomBubbleCss } from './ui-bskin-css.js';
 import {
     osPushApp, osRemoveApp, osCloseAllApps, handleOsEscape, handleOsDesktopClick,
@@ -609,7 +609,10 @@ export function renderShellContent() {
             onAction: osAction, guide: !desktopGuideShown,
         });
         desktopGuideShown = true;
-        stage.innerHTML = '<div class="ll-mac-widgets-layer" id="ll-mac-widgets"></div><div class="ll-mac-wins-layer" id="ll-mac-wins"></div>';
+        // 复用桌面舞台两层容器，避免每次重绘都销毁重建整层造成闪烁与额外布局
+        if (!stage.querySelector('#ll-mac-widgets') || !stage.querySelector('#ll-mac-wins')) {
+            stage.innerHTML = '<div class="ll-mac-widgets-layer" id="ll-mac-widgets"></div><div class="ll-mac-wins-layer" id="ll-mac-wins"></div>';
+        }
         renderOsWidgets(stage.querySelector('#ll-mac-widgets'), stage, {
             getMode: () => 'desktop', onOpenApp: openApp, onRerender: () => renderShellContent(),
         });
@@ -643,7 +646,10 @@ export function renderShellContent() {
         if (!stage.dataset.osStageBound) {
             stage.dataset.osStageBound = '1';
             stage.addEventListener('click', (e) => {
-                if (e.target.closest('.ll-mac-win, .ll-os-panel, .ll-os-widget, .ll-os-dock, .ll-os-w-add, button, input, a')) return;
+                const orig = e.target && typeof e.target.closest === 'function' ? e.target : null;
+                // 点击行触发的同步重绘可能已把原目标移出 DOM：应视为窗口内点击，不能误判成点桌面空白而隐藏全部窗口
+                if (!orig || !orig.isConnected) return;
+                if (orig.closest('.ll-mac-win, .ll-os-panel, .ll-os-widget, .ll-os-dock, .ll-os-w-add, button, input, a')) return;
                 handleOsDesktopClick({
                     mode: getEffectiveShellMode(),
                     onHideDesktopApps: () => stage.querySelector('#ll-mac-wins')?.classList.add('is-desktop-hidden'),
@@ -813,6 +819,7 @@ function registerGlobalAppHooks() {
 }
 
 export function openLifeLinkShell(target = '') {
+    installHigStyles();
     // 手机 / 平板态下通知 BubbleSkin 收起工作台，避免两层满屏叠压
     if (getEffectiveShellMode() !== 'desktop' && typeof window !== 'undefined') {
         try { window.dispatchEvent(new CustomEvent('stll:shell-state', { detail: { open: true, from: 'lifelink' } })); } catch { /* ignore */ }

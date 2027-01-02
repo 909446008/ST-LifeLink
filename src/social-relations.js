@@ -78,6 +78,8 @@ function projectStatus(c, platform = 'wechat') {
     const s = ensureSocial(c, platform);
     if (s.mine.blocked) { c.status = 'blocked'; return; }
     if (s.request.status === 'pending') { c.status = 'pending'; return; }
+    // 已忽略 / 已被拒的申请：关系回到未加好友，不能投影成好友
+    if (s.request.status === 'ignored' || s.request.status === 'rejected') { c.status = 'discovered'; return; }
     if (s.mine.deleted) { c.status = 'discovered'; return; }
     if (s.theirs.blocked && !s.mine.deleted) { c.status = 'friend'; return; } // 对方拉黑我方：我方视角仍为好友，只是发消息被拒
     c.status = 'friend';
@@ -286,7 +288,7 @@ export function acceptFriendRequest(nameOrNorm, chatId = '', platform = 'wechat'
 /** 忽略对方发来的好友申请：清空 pending，不落 rejected 冷却 */
 export function dismissFriendRequest(nameOrNorm, chatId = '', platform = 'wechat') {
     return withContact(chatId, nameOrNorm, (st, c, s) => {
-        s.request = { dir: '', status: '', note: '', rejectedAtWorld: '' };
+        s.request = { dir: '', status: 'ignored', note: '', rejectedAtWorld: '' };
         pushHistory(s, { op: 'request_ignored', by: 'mine', platform, atWorld: nowWorld(st) });
         if (platform === 'qq') updateQqFriendNotice(st, nameOrNorm, { status: 'ignored', dir: 'in' });
         return { ok: true };

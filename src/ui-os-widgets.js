@@ -8,7 +8,7 @@ import { escapeHtml } from './utils.js';
 import { formatWorldMoney } from './world-profile-session.js';
 import { getSettings, saveSettings } from './settings.js';
 import { getChatState, saveChatState } from './storage.js';
-import { advanceWorldDay } from './world-clock.js';
+import { advanceWorldDay, weekdayOf } from './world-clock.js';
 import { rollInitialWalletBalance } from './life-engine.js';
 import { tryDirectWriteMvuBalance } from './mvu-sync.js';
 import { higIcon } from './ui-hig-kit.js';
@@ -57,7 +57,7 @@ function cellSize(mode, containerW) {
 function gridCols(mode) { return mode === 'phone' ? 4 : mode === 'tablet' ? 6 : 6; }
 
 function nextTimelineEvent(st) {
-    const events = st.events || [];
+    const events = st.calendar || st.events || [];
     const today = st.worldTime?.date || '';
     const now = String(st.worldTime?.time || '09:30');
     const todays = events.filter((e) => !e.done && (!e.date || e.date === today));
@@ -86,7 +86,7 @@ function widgetBody(key, st) {
     const cur = st.wallet?.currency || '¥';
     const ownedCount = (st.backpack || []).filter((x) => x.status !== 'sold' && (x.qty || 0) > 0).length;
     if (key === 'clock') {
-        const todayCount = (st.events || []).filter((e) => !e.done && (!e.date || e.date === st.worldTime?.date)).length;
+        const todayCount = (st.calendar || st.events || []).filter((e) => !e.done && (!e.date || e.date === st.worldTime?.date)).length;
         return `<div class="ll-os-w-big" data-os-bind="time">${escapeHtml(st.worldTime?.time || '09:30')}</div>
             <div class="ll-os-w-sub" data-os-bind="date">${escapeHtml(st.worldTime?.date || '')} ${escapeHtml(st.worldTime?.weekday || '')}</div>
             <div class="ll-os-w-line"><span data-os-bind="flow">${st.worldTime?.paused ? '时间已暂停' : '剧情时间运行中'}</span><b data-os-bind="today">${todayCount} 项日程</b></div>
@@ -219,9 +219,14 @@ function handleWidgetAction(id, key, x, y) {
         saveChatState(); callbacks?.onRerender?.();
         if (r?.notes?.length) osToast(r.notes.join('；'), { duration: 3200 });
     } else if (id === 'today') {
-        const d = new Date();
-        st.worldTime.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        saveChatState(); callbacks?.onRerender?.(); osToast('已回到今天');
+        const wt = st.worldTime || {};
+        const target = wt.todayDate || wt.date;
+        const diff = Math.round((Date.parse(wt.date) - Date.parse(target)) / 86400000);
+        wt.date = target;
+        wt.weekday = weekdayOf(target);
+        wt.dayCount = Math.max(1, (Number(wt.dayCount) || 1) - Math.max(0, Number.isFinite(diff) ? diff : 0));
+        wt.source = 'story';
+        saveChatState(); callbacks?.onRerender?.(); osToast('已回到剧情当天');
     } else if (id === 'pause') {
         st.worldTime.paused = !st.worldTime.paused;
         saveChatState(); callbacks?.onRerender?.();

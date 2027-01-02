@@ -341,6 +341,7 @@ export function recordPendingStoryEvent(summary, { type = 'general', tier = 'cor
         tombstone: false,
         voidReason: '',
     };
+    if (!Array.isArray(st.pendingEvents)) st.pendingEvents = [];
     st.pendingEvents.push(ev);
     if (st.pendingEvents.length > 60) st.pendingEvents = st.pendingEvents.slice(-60);
     saveChatState(chatId);

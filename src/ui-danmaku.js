@@ -19,6 +19,12 @@ const APP_BADGE = {
     xianyu: { label: '闲鱼', color: '#d97706' },
     calendar: { label: '日历', color: '#ef4444' },
     commerce: { label: '商城', color: '#f97316' },
+    ride: { label: '打车', color: '#10b981' },
+    food: { label: '外卖', color: '#f97316' },
+    map: { label: '地图', color: '#0ea5e9' },
+    contacts: { label: '通讯录', color: '#64748b' },
+    notes: { label: '备忘录', color: '#eab308' },
+    wallet: { label: '钱包', color: '#22c55e' },
 };
 
 let jumpCallback = null;

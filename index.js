@@ -60,6 +60,7 @@ function hasSignificantWidthChange(prevW, curW) {
     return crossedBreak || Math.abs(curW - prevW) >= 16;
 }
 
+let shellRenderRaf = 0;
 function safeRerenderShell() {
     if (!document.getElementById('ll-overlay')) return;
     if (isLifeLinkInputFocused()) {
@@ -67,7 +68,13 @@ function safeRerenderShell() {
         updateFabBadge();
         return;
     }
-    renderShellContent();
+    // 同一帧内多次高频事件（生态 / 主动推送 / 桥刷新）合并为一次全量重绘
+    if (shellRenderRaf) return;
+    shellRenderRaf = requestAnimationFrame(() => {
+        shellRenderRaf = 0;
+        pendingDeferredRerender = false;
+        if (document.getElementById('ll-overlay')) renderShellContent();
+    });
 }
 
 function handleViewportResize() {
@@ -292,7 +299,9 @@ function bindHostEvents() {
     }
     if (typeof MutationObserver !== 'undefined' && document.body) {
         hostThemeObs = new MutationObserver(onHostThemeMutate);
-        hostThemeObs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+        // 只观察根节点的主题属性，避免酒馆聊天流 class/style 变化触发全子树 MutationRecord 风暴
+        hostThemeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+        hostThemeObs.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-theme'] });
     }
     window.addEventListener('resize', handleViewportResize);
     document.addEventListener('focusout', handleFocusOut);
